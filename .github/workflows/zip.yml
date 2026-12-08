@@ -1,6 +1,13 @@
-name: Release
+name: Experimental Build & Release
 
-on: push
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   win:
@@ -10,17 +17,44 @@ jobs:
       - uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
+          activate-environment: bw-build
+          python-version: '3.12'
       - name: Install
+        shell: pwsh
         run: |
-          conda install -y pyglet cx_freeze ffmpeg
+          conda install -y -c conda-forge pyglet cx_freeze ffmpeg
           conda list
-          cxfreeze --version
+          python -c "import cx_Freeze, pyglet; print('cx_Freeze:', cx_Freeze.__version__, 'pyglet:', pyglet.__version__)"
       - name: Build
+        shell: pwsh
         run: |
           .\tools\freeze.bat
-          xcopy C:\Miniconda3\envs\test\Library\bin\*.dll dist /y
-          xcopy C:\Miniconda3\envs\test\Library\bin\ffmpeg.exe dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "dist\brainworkshop.exe")) {
+            Write-Error "Build failed: dist\brainworkshop.exe was not generated."
+            exit 1
+          }
+          $condaBin = Join-Path $env:CONDA_PREFIX "Library\bin"
+          Write-Host "Copying runtime DLLs and ffmpeg from: $condaBin"
+          if (-not (Test-Path $condaBin)) {
+            Write-Error "Conda bin directory not found: $condaBin"
+            exit 1
+          }
+          Copy-Item -Path (Join-Path $condaBin "*.dll") -Destination "dist" -Force -ErrorAction SilentlyContinue
+          $ffmpegPath = Join-Path $condaBin "ffmpeg.exe"
+          if (Test-Path $ffmpegPath) {
+            Copy-Item -Path $ffmpegPath -Destination "dist" -Force
+          } else {
+            Write-Warning "ffmpeg.exe not found in $condaBin"
+          }
           7z a brainworkshop.zip dist\*
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Experimental Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: brainworkshop-win-x64
+          path: brainworkshop.zip
+          retention-days: 14
       - name: Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
