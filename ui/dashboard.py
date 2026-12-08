@@ -17,7 +17,7 @@ import pyglet
 from pyglet.graphics import Group
 from pyglet.window import mouse
 
-from ui_theme import UIBuilder, get_palette, pt_in, truncate, ui_scale_for
+from ui.theme import UIBuilder, get_palette, pt_in, truncate, ui_scale_for
 
 
 def _fmt_duration(seconds):

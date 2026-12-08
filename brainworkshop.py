@@ -1357,10 +1357,7 @@ class Mode:
         self.paused = False
         self.show_missed = False
         self.sound_select = False
-        self.draw_graph = False
         self.saccadic = False
-        self.title_screen = False
-        self.shrink_brain = False
 
         self.session_number = 0
         self.trial_number = 0
@@ -1394,799 +1391,9 @@ class Mode:
 # --- BEGIN GRAPHICS SECTION ----------------------------------------------
 #
 
-class Graph:
-    class ShapesStore:
-        def __init__(self):
-            self.s = [] # shapes store
-        def __iadd__(self, o):
-            self.s.append(o)
-            return self
-    
-    def __init__(self):
-        self.graph = 2
-        self.reset_dictionaries()
-        self.reset_percents()
-        self.batch = None
-        self.styles = ['N+10/3+4/3', 'N', '%', 'N.%', 'N+2*%-1']
-        self.style = 0
-        self.sh = self.ShapesStore()
-
-
-    def next_style(self):
-        self.style = (self.style + 1) % len(self.styles)
-        print("style = %s" % self.styles[self.style]) # fixme:  change the labels
-        self.parse_stats()
-
-    def reset_dictionaries(self):
-        self.dictionaries = dict([(i, {}) for i in mode.modalities])
-
-    def reset_percents(self):
-        self.percents = dict([(k, dict([(i, []) for i in v])) for k,v in mode.modalities.items()])
-
-    def next_nonempty_mode(self):
-        self.next_mode()
-        mode1 = self.graph
-        mode2 = None    # to make sure the loop runs the first iteration
-        while self.graph != mode2 and not self.dictionaries[self.graph]:
-            self.next_mode()
-            mode2 = mode1
-    def next_mode(self):
-        modes = list(mode.modalities)
-        modes.sort()
-        i = modes.index(self.graph)
-        i = (i + 1) % len(modes)
-        self.graph = modes[i]
-        self.batch = None
-
-    def parse_stats(self):
-        self.batch = None
-        self.reset_dictionaries()
-        self.reset_percents()
-        ind = {'date':0, 'modename':1, 'percent':2, 'mode':3, 'n':4, 'ticks':5,
-               'trials':6, 'manual':7, 'session':8, 'position1':9, 'audio':10,
-               'color':11, 'visvis':12, 'audiovis':13, 'arithmetic':14,
-               'image':15, 'visaudio':16, 'audio2':17, 'position2':18,
-               'position3':19, 'position4':20, 'vis1':21, 'vis2':22, 'vis3':23,
-               'vis4':24}
-
-        if os.path.isfile(os.path.join(get_data_dir(), cfg.STATSFILE)):
-            try:
-                statsfile_path = os.path.join(get_data_dir(), cfg.STATSFILE)
-                statsfile = open(statsfile_path, 'r')
-                for line in statsfile:
-                    if line == '': continue
-                    if line == '\n': continue
-                    if line[0] not in '0123456789': continue
-                    datestamp = date(int(line[:4]), int(line[5:7]), int(line[8:10]))
-                    hour = int(line[11:13])
-                    if hour < cfg.ROLLOVER_HOUR:
-                        datestamp = date.fromordinal(datestamp.toordinal() - 1)
-                    if line.find('\t') >= 0:
-                        separator = '\t'
-                    else: separator = ','
-                    newline = line.split(separator)
-                    try:
-                        if int(newline[7]) != 0: # only consider standard mode
-                            continue
-                    except:
-                        continue
-                    newmode = int(newline[3])
-                    newback = int(newline[4])
-
-                    while len(newline) < 24:
-                        newline.append('0') # make it work for image mode, missing visaudio and audio2
-                    if len(newline) >= 16:
-                        for m in mode.modalities[newmode]:
-                            self.percents[newmode][m].append(int(newline[ind[m]]))
-
-                    dictionary = self.dictionaries[newmode]
-                    if datestamp not in dictionary:
-                        dictionary[datestamp] = []
-                    dictionary[datestamp].append([newback] + [int(newline[2])] + \
-                        [self.percents[newmode][n][-1] for n in mode.modalities[newmode]])
-
-                statsfile.close()
-            except:
-                quit_with_error(_('Error parsing stats file\n %s') %
-                                os.path.join(get_data_dir(), cfg.STATSFILE),
-                                _('Please fix, delete or rename the stats file.'))
-
-            def mean(x):
-                if len(x):
-                    return sum(x)/float(len(x))
-                else:
-                    return 0.
-            def cent(x):
-                return map(lambda y: .01*y, x)
-
-            for dictionary in self.dictionaries.values():
-                for datestamp in list(dictionary): # this would be so much easier with numpy
-                    entries = dictionary[datestamp]
-                    if self.styles[self.style] == 'N':
-                        scores = [entry[0] for entry in entries]
-                    elif self.styles[self.style] == '%':
-                        scores = [.01*entry[1] for entry in entries]
-                    elif self.styles[self.style] == 'N.%':
-                        scores = [entry[0] + .01*entry[1] for entry in entries]
-                    elif self.styles[self.style] == 'N+2*%-1':
-                        scores = [entry[0] - 1 + 2*.01*entry[1] for entry in entries]
-                    elif self.styles[self.style] == 'N+10/3+4/3':
-                        adv, flb = get_threshold_advance(), get_threshold_fallback()
-                        m = 1./(adv - flb)
-                        b = -m*flb
-                        scores = [entry[0] + b + m*(entry[1]) for entry in entries]
-                    dictionary[datestamp] = (mean(scores), max(scores))
-
-            for game in self.percents:
-                for category in self.percents[game]:
-                    pcts = self.percents[game][category][-50:]
-                    if not pcts:
-                        self.percents[game][category].append(0)
-                    else:
-                        self.percents[game][category].append(sum(pcts)/len(pcts))
-
-    #def export_data(self):
-        #dictionary = {}
-        #for x in self.dictionaries: # cycle through game modes
-            #chartfile_name = CHARTFILE[x]
-            #dictionary = self.dictionaries[x]
-            #output = ['Date\t%s N-Back Average\n' % mode.long_mode_names[x]]
-
-            #keyslist = list(dictionary)
-            #keyslist.sort()
-            #if len(keyslist) == 0: continue
-            #for datestamp in keyslist:
-                #if dictionary[datestamp] == (-1, -1):
-                    #continue
-                #output.append(str(datestamp))
-                #output.append('\t')
-                #output.append(str(dictionary[datestamp]))
-                #output.append('\n')
-
-            #try:
-                #chartfile_path = os.path.join(get_data_dir(), chartfile_name)
-                #chartfile = open(chartfile_path, 'w')
-                #chartfile.write(''.join(output))
-                #chartfile.close()
-
-            #except:
-                #quit_with_error('Error writing chart file:\n%s' %
-                                #os.path.join(get_data_dir(), chartfile_name))
-
-
-    def draw(self):
-        if not self.batch:
-            self.create_batch()
-        else:
-            self.batch.draw()
-
-    def create_batch(self):
-        self.batch = pyglet.graphics.Batch()
-
-        linecolor = (0, 0, 255)
-        linecolor2 = (255, 0, 0)
-        if cfg.BLACK_BACKGROUND:
-            axiscolor = (96, 96, 96)
-            minorcolor = (64, 64, 64)
-        else:
-            axiscolor = (160, 160, 160)
-            minorcolor = (224, 224, 224)
-        y_marking_interval = 0.25 # This doesn't need scaling
-        x_label_width      = 20   # TODO does this need to be scaled too?
-
-        height = int(window.height * 0.625)
-        width = int(window.width * 0.625)
-        center_x = width_center()
-        center_y = from_height_center(20)
-        left   = center_x - width  // 2
-        right  = center_x + width  // 2
-        top    = center_y + height // 2
-        bottom = center_y - height // 2
-        try:
-            dictionary = self.dictionaries[self.graph]
-        except:
-            print(self.graph)
-        graph_title = mode.long_mode_names[self.graph] + _(' N-Back')
-
-        if have_shapes:
-            self.sh += Line(left, top   , left , bottom, color=axiscolor, batch=self.batch)
-            self.sh += Line(left, bottom, right, bottom, color=axiscolor, batch=self.batch)
-        else:
-            self.batch.add(3, pyglet.gl.GL_LINE_STRIP,
-                pyglet.graphics.OrderedGroup(order=1), ('v2i', (
-                left, top,
-                left, bottom,
-                right, bottom)), ('c3B', axiscolor * 3))
-
-        self.sh += pyglet.text.Label(
-            _('G: Return to Main Screen\n\nN: Next Game Type'),
-            batch=self.batch,
-            multiline = True, width = scale_to_width(300),
-            font_size=calc_fontsize(9),
-            color=cfg.COLOR_TEXT,
-            x=from_left_edge(10), y=from_top_edge(10),
-            anchor_x='left', anchor_y='top')
-
-        self.sh += pyglet.text.Label(graph_title,
-            batch=self.batch,
-            font_size=calc_fontsize(18), weight='bold', color=cfg.COLOR_TEXT,
-            x = center_x, y = top + scale_to_height(60),
-            anchor_x = 'center', anchor_y = 'center')
-
-        self.sh += pyglet.text.Label(_('Date'),
-            batch=self.batch,
-            font_size=calc_fontsize(12), weight='bold', color=cfg.COLOR_TEXT,
-            x = center_x, y = bottom - scale_to_height(80),
-            anchor_x = 'center', anchor_y = 'center')
-
-        self.sh += pyglet.text.Label(_('Maximum'), width=scale_to_width(1),
-            batch=self.batch,
-            font_size=calc_fontsize(12), weight='bold', color=linecolor2+(255,),
-            x = left - scale_to_width(60), y = center_y + scale_to_height(50),
-            anchor_x = 'right', anchor_y = 'center')
-
-        self.sh += pyglet.text.Label(_('Average'), width=scale_to_width(1),
-            batch=self.batch,
-            font_size=calc_fontsize(12), weight='bold', color=linecolor+(255,),
-            x = left - scale_to_width(60), y = center_y + scale_to_height(25),
-            anchor_x = 'right', anchor_y = 'center')
-
-        self.sh += pyglet.text.Label(_('Score'), width=scale_to_width(1),
-            batch=self.batch,
-            font_size=calc_fontsize(12), weight='bold', color=cfg.COLOR_TEXT,
-            x = left - scale_to_width(60), y = center_y,
-            anchor_x = 'right', anchor_y = 'center')
-
-        dates = list(dictionary)
-        dates.sort()
-        if len(dates) < 2:
-            self.sh += pyglet.text.Label(_('Insufficient data: two days needed'),
-                batch=self.batch,
-                font_size=calc_fontsize(12), weight='bold', color = axiscolor + (255,),
-                x = center_x, y = center_y,
-                anchor_x = 'center', anchor_y = 'center')
-            return
-
-        ymin = 100000.0
-        ymax = 0.0
-        for entry in dates:
-            if dictionary[entry] == (-1, -1):
-                continue
-            if dictionary[entry][0] < ymin:
-                ymin = dictionary[entry][0]
-            if dictionary[entry][1] > ymax:
-                ymax = dictionary[entry][1]
-        if ymin == ymax:
-            ymin = 0
-
-        if preventMusicSkipping: pyglet.clock.tick(poll=True) # Prevent music skipping 1
-
-        ymin = int(math.floor(ymin * 4))/4.
-        ymax = int(math.ceil(ymax * 4))/4.
-
-        # remove these two lines to revert to the old behaviour
-        #ymin = 1.0
-        #ymax += 0.25
-
-        # add intermediate days
-        z = 0
-        while z < len(dates) - 1:
-            if dates[z+1].toordinal() > dates[z].toordinal() + 1:
-                newdate = date.fromordinal(dates[z].toordinal() + 1)
-                dates.insert(z+1, newdate)
-                dictionary[newdate] = (-1, -1)
-            z += 1
-
-        avgpoints = []
-        maxpoints = []
-
-        xinterval = width / (float(len(dates) - 1))
-        skip_x = int(x_label_width // xinterval)
-
-        for index in range(len(dates)):
-            x = int(xinterval * index + left)
-            if dictionary[dates[index]][0] != -1:
-                avgpoints.extend([x, int((dictionary[dates[index]][0] - ymin)/(ymax - ymin) * height + bottom)])
-                maxpoints.extend([x, int((dictionary[dates[index]][1] - ymin)/(ymax - ymin) * height + bottom)])
-            datestring = str(dates[index])[2:]
-            # If more than 10 dates, don't separate by '-' but by newlines so
-            # they appear vertically rather than 01-01-01
-            if 10 < len(dates):
-                datestring = datestring.replace('-', '\n')
-            if not index % (skip_x + 1):
-                self.sh += pyglet.text.Label(datestring, multiline=True, width=scale_to_width(12),
-                    batch=self.batch,
-                    font_size=calc_fontsize(8), weight='bold', color=cfg.COLOR_TEXT,
-                    x=x, y=bottom - scale_to_height(15),
-                    anchor_x='center', anchor_y='top')
-                if have_shapes:
-                    self.sh += Line(x, bottom                      , x, top   , color=minorcolor, batch=self.batch)
-                    self.sh += Line(x, bottom - scale_to_height(10), x, bottom, color=minorcolor, batch=self.batch)
-                else:
-                    self.batch.add(2, pyglet.gl.GL_LINES,
-                        pyglet.graphics.OrderedGroup(order=0), ('v2i', (
-                        x, bottom,
-                        x, top)), ('c3B', minorcolor * 2))
-                    self.batch.add(2, pyglet.gl.GL_LINES,
-                        pyglet.graphics.OrderedGroup(order=1), ('v2i', (
-                        x, bottom - scale_to_height(10),
-                        x, bottom)), ('c3B', axiscolor * 2))
-
-        if preventMusicSkipping: pyglet.clock.tick(poll=True) # Prevent music skipping 2
-
-        y_marking = ymin
-        while y_marking <= ymax:
-            y = int((y_marking - ymin)/(ymax - ymin) * height + bottom)
-            self.sh += pyglet.text.Label(str(round(y_marking, 2)),
-                batch=self.batch,
-                font_size=calc_fontsize(10), weight='normal', color=cfg.COLOR_TEXT,
-                x = left - scale_to_width(30), y = y + scale_to_width(1),
-                anchor_x = 'center', anchor_y = 'center')
-            if have_shapes:
-                self.sh += Line(left                     , y, right, y, color=minorcolor, batch=self.batch)
-                self.sh += Line(left - scale_to_width(10), y, left , y, color=minorcolor, batch=self.batch)
-            else:
-                self.batch.add(2, pyglet.gl.GL_LINES,
-                    pyglet.graphics.OrderedGroup(order=0), ('v2i', (
-                    left, y,
-                    right, y)), ('c3B', minorcolor * 2))
-                self.batch.add(2, pyglet.gl.GL_LINES,
-                    pyglet.graphics.OrderedGroup(order=1), ('v2i', (
-                    left - scale_to_width(10), y,
-                    left, y)), ('c3B', axiscolor * 2))
-            y_marking += y_marking_interval
-
-        if have_shapes:
-            # blue
-            for index in range(0, len(avgpoints)-2, 2):
-                self.sh += Line(avgpoints[index], avgpoints[index + 1], avgpoints[index + 2], avgpoints[index + 3], color=linecolor, batch=self.batch)
-            # red
-            for index in range(0, len(maxpoints)-2, 2):
-                self.sh += Line(maxpoints[index], maxpoints[index + 1], maxpoints[index + 2], maxpoints[index + 3], color=linecolor2, batch=self.batch)
-        else:
-            self.batch.add(len(avgpoints) // 2, pyglet.gl.GL_LINE_STRIP,
-                pyglet.graphics.OrderedGroup(order=2), ('v2i',
-                avgpoints),
-                ('c3B', linecolor * (len(avgpoints) // 2)))
-            self.batch.add(len(maxpoints) // 2, pyglet.gl.GL_LINE_STRIP,
-                pyglet.graphics.OrderedGroup(order=3), ('v2i',
-                maxpoints),
-                ('c3B', linecolor2 * (len(maxpoints) // 2)))
-
-        if preventMusicSkipping: pyglet.clock.tick(poll=True) # Prevent music skipping 3
-
-        radius = scale_to_height(3)
-        o = 4
-        for index in range(0, len(avgpoints) // 2):
-            x = avgpoints[index * 2]
-            avg = avgpoints[index * 2 + 1]
-            maxp = maxpoints[index * 2 + 1]
-            # draw average
-            if have_shapes:
-                None
-                #self.sh += Polygon((x - radius, avg - radius), (x - radius, avg + radius), (x + radius, avg + radius), (x + radius, avg - radius), color=linecolor, batch=self.batch)
-            else:
-                self.batch.add(4, pyglet.gl.GL_POLYGON,
-                    pyglet.graphics.OrderedGroup(order=o), ('v2i',
-                    (x - radius, avg - radius,
-                    x - radius, avg + radius,
-                    x + radius, avg + radius,
-                    x + radius, avg - radius)),
-                    ('c3B', linecolor * 4))
-            o += 1
-            # draw maximum
-            if have_shapes:
-                None
-                #self.sh += Polygon((x - radius, maxp - radius), (x - radius, maxp + radius), (x + radius, maxp + radius), (x + radius, maxp - radius), color=linecolor, batch=self.batch)
-            else:
-                self.batch.add(4, pyglet.gl.GL_POLYGON,
-                    pyglet.graphics.OrderedGroup(order=o), ('v2i',
-                    (x - radius, maxp - radius,
-                    x - radius, maxp + radius,
-                    x + radius, maxp + radius,
-                    x + radius, maxp - radius)),
-                    ('c3B', linecolor2 * 4))
-            o += 1
-
-        if preventMusicSkipping: pyglet.clock.tick(poll=True) # Prevent music skipping 4
-
-        labelstrings = {'position1':_('Position: ')  , 'position2':_('Position 2: '),
-                        'position3':_('Position 3: '), 'position4':_('Position 4: '),
-                        'vis1':_('Color/Image 1: '), 'vis2':_('Color/Image 2: '),
-                        'vis3':_('Color/Image 3: '), 'vis4':_('Color/Image 4: '),
-                        'visvis':_('Vis & nvis: '), 'visaudio':_('Vis & n-sound: '),
-                        'audiovis':_('Sound & n-vis: '), 'audio':_('Sound: '),
-                        'color':_('Color: '), 'image':_('Image: '),
-                        'arithmetic':_('Arithmetic: '), 'audio2':_('Sound2: ')}
-        str_list = [_('Last 50 rounds:   ')]
-        for m in mode.modalities[self.graph]:
-            str_list.append(labelstrings[m] + '%i%% ' % self.percents[self.graph][m][-1]
-                            + ' ' * (7-len(mode.modalities[self.graph])))
-
-        self.sh += pyglet.text.Label(''.join(str_list),
-            batch=self.batch,
-            font_size=calc_fontsize(11), weight='normal', color = cfg.COLOR_TEXT,
-            x = width_center(), y = scale_to_width(20),
-            anchor_x = 'center', anchor_y = 'center')
-
-class TextInputScreen:
-    titlesize = calc_fontsize(18)
-    textsize  = calc_fontsize(16)
-    instance = None
-
-    def __init__(self, title='', text='', callback=None, catch=''):
-        self.titletext = title
-        self.text = text
-        self.starttext = text
-        self.bgcolor = (255 * int(not cfg.BLACK_BACKGROUND), )*3
-        self.textcolor = (255 * int(cfg.BLACK_BACKGROUND), )*3 + (255, )
-        self.batch = pyglet.graphics.Batch()
-        self.title = pyglet.text.Label(title, font_size=self.titlesize,
-            weight='bold', color=self.textcolor, batch=self.batch,
-            x=width_center(), y=(window.height*9)/10,
-            anchor_x='center', anchor_y='center')
-        self.document = pyglet.text.document.UnformattedDocument()
-        self.document.set_style(0, len(self.document.text), {'color': self.textcolor})
-        self.layout = pyglet.text.layout.IncrementalTextLayout(self.document,
-            (from_width_center(-20) - len(title) * calc_fontsize(6)), (window.height*10)/11, batch=self.batch, dpi=calc_dpi())
-        self.layout.x = from_width_center(15) + len(title) * calc_fontsize(6)
-        if not callback: callback = lambda x: x
-        self.callback = callback
-        self.caret = pyglet.text.caret.Caret(self.layout)
-        window.push_handlers(self.caret)
-        window.push_handlers(self.on_key_press, self.on_draw)
-        self.document.text = text
-        # workaround for a bug:  the keypress that spawns TextInputScreen doesn't
-        # get handled until after the caret handler has been pushed, which seems
-        # to result in the keypress being interpreted as a text input, so we
-        # catch that later
-        self.catch = catch
-        self.instance = self
-
-
-    def on_draw(self):
-        # the bugfix hack, which currently does not work
-        if self.catch and self.document.text == self.catch + self.starttext:
-            self.document.text = self.starttext
-            self.catch = ''
-            self.caret.select_paragraph(600,0)
-
-        window.clear()
-        self.batch.draw()
-        return pyglet.event.EVENT_HANDLED
-
-
-    def on_key_press(self, k, mod):
-        if k in (key.ESCAPE, key.RETURN, key.ENTER):
-            if k is key.ESCAPE:
-                self.text = self.starttext
-            else:
-                self.text = self.document.text
-            window.pop_handlers()
-            window.pop_handlers()
-        self.callback(self.text.strip())
-        return pyglet.event.EVENT_HANDLED
-
-class TextInputScreen3():
-    titlesize = calc_fontsize(18)
-    textsize  = calc_fontsize(16)
-    instance = None
-
-    def __init__(self, title='', text='', callback=None, catch=''):
-        self.titletext = title
-        self.input_text = []  # Using list for easier manipulation
-        self.starttext = text
-        self.bgcolor = (255 * int(not cfg.BLACK_BACKGROUND), )*3
-        self.textcolor = (255 * int(cfg.BLACK_BACKGROUND), )*3 + (255, )
-        self.batch = pyglet.graphics.Batch()
-        self.title = pyglet.text.Label(title, font_size=10, #self.titlesize,
-            weight='normal', color=self.textcolor, batch=self.batch,
-            x=int(window.width/2), y=(window.height*8)/10+24,
-            anchor_x='center', anchor_y='center')
-        window.push_handlers(self.on_key_press, self.on_draw, self.on_text)
-        self.callback = callback
-        self.cursor_pos = 0
-        self.cursor_visible = True
-        self.cursor_time = 0
-        self.xInp = 250
-        self.yInp = (window.height*8)/10-18
-        pyglet.clock.schedule_interval(self.update_cursor, 0.5)
-        self.update_displ()
-
-    def on_text(self, text):
-        if text.isprintable() and len(text) == 1:
-            self.input_text.insert(self.cursor_pos, text)
-            self.cursor_pos += 1
-            self.update_displ()
-
-    def on_key_press(self, k, modifiers):
-        if k == key.BACKSPACE:
-            if self.cursor_pos > 0:
-                del self.input_text[self.cursor_pos - 1]
-                self.cursor_pos -= 1
-        elif k == key.LEFT:
-            self.cursor_pos = max(0, self.cursor_pos - 1)
-        elif k == key.RIGHT:
-            self.cursor_pos = min(len(self.input_text), self.cursor_pos + 1)
-        elif  k in (key.ESCAPE, key.RETURN, key.ENTER):
-            if k !=key.ESCAPE:
-                self.callback(''.join(self.input_text))
-            self.cursor_pos = 0
-            self.input_text = []
-            window.pop_handlers()
-        self.update_displ()
-        return pyglet.event.EVENT_HANDLED
-
-    def update_cursor(self, dt):
-        self.cursor_visible = not self.cursor_visible
-        self.update_displ()
-
-    def on_draw(self):
-        #window.clear()
-        self.batch.draw()
-        return pyglet.event.EVENT_HANDLED
-
-    def update_displ(self):
-        
-        # Draw input field background
-        bg = pyglet.shapes.Rectangle(
-            self.xInp, self.yInp, 400, 28,
-            color=(200, 200, 200)
-        )
-        bg.draw()
-        
-        # Create display text with cursor
-        cursor = "_" if self.cursor_visible else " "
-        display_text = (
-            ''.join(self.input_text[:self.cursor_pos]) +
-            cursor +
-            ''.join(self.input_text[self.cursor_pos:])
-        )
-        
-        # Create and draw label
-        label = pyglet.text.Label(
-            display_text,
-            font_size=12, 
-            x=self.xInp+4,
-            y=self.yInp+14,
-            anchor_y='center'
-        )
-        label.draw()
-
-class Cycler:
-    def __init__(self, values, default=0):
-        self.values = values
-        if type(default) is not int or default > len(values):
-            default = values.index(default)
-        self.i = default
-    def choose(self, val):
-        if val in self.values:
-            self.i = self.values.index(val)
-    def nxt(self): # not named "next" to prevent using a Cycler as an iterator, which would hang
-        self.i = (self.i + 1) % len(self.values)
-        return self.value()
-    def value(self):
-        return self.values[self.i]
-    def __str__(self):
-        return str(self.value())
-
-class PercentCycler(Cycler):
-    def __str__(self):
-        v = self.value()
-        if type(v) == float and (v < .1 or v > .9) and not v in (0., 1.):
-            return "%2.2f%%" % (v*100.)
-        else:
-            return "%2.1f%%"   % (v*100.)
-
-class Menu:
-    """
-    Menu.__init__(self, options, values={}, actions={}, names={}, title='',  choose_once=False,
-                  default=0):
-
-    A generic menu class.  The argument options is edited in-place.  Instancing
-    the Menu displays the menu.  Menu will install its own event handlers for
-    on_key_press, on_text, on_text_motion and on_draw, all of which
-    do not pass events to later handlers on the stack.  When the user presses
-    esc,  Menu pops its handlers off the stack. If the argument actions is used,
-    it should be a dict with keys being options with specific actions, and values
-    being a python callable which returns the new value for that option.
-
-    """
-    titlesize    = calc_fontsize(18)
-    choicesize   = calc_fontsize(12)
-    footnotesize = calc_fontsize(12)
-    fontlist = ['Courier New', # try fixed width fonts first
-                'Monospace', 'Terminal', 'fixed', 'Fixed', 'Times New Roman',
-                'Helvetica', 'Arial']
-    fontlist_serif = ['Times New Roman', 'Serif', 'Helvetica', 'Arial']
-    instance = None
-
-
-    def __init__(self, options, values=None, actions={}, names={}, title='',
-                 footnote = _('Esc: cancel     Space: modify option     Enter: apply'),
-                 choose_once=False, default=0):
-        self.bgcolor = (255 * int(not cfg.BLACK_BACKGROUND), )*3
-        self.textcolor = (255 * int(cfg.BLACK_BACKGROUND), )*3 + (255,)
-        self.markercolors = (0,0,255,0,255,0,255,0,0)#(255 * int(cfg.BLACK_BACKGROUND), )*3*3
-        self.pagesize = min(len(options), (window.height*6/10) / (self.choicesize*3/2))
-        if type(options) == dict:
-            vals = options
-            self.options = list(options)
-        else:
-            vals = dict([[op, None] for op in options])
-            self.options = options
-        self.values = values or vals # use values if there's anything in it
-        self.actions = actions
-        for op in self.options:
-            if not op in names.keys():
-                names[op] = op
-        self.names = names
-        self.choose_once = choose_once
-        self.disppos = 0 # which item in options is the first on the screen
-        self.selpos = default # may be offscreen?
-        self.batch = pyglet.graphics.Batch()
-
-        self.title = pyglet.text.Label(title, font_size=self.titlesize,
-            weight='bold', color=self.textcolor, batch=self.batch,
-            x=width_center(), y=(window.height*9)/10,
-            anchor_x='center', anchor_y='center')
-        self.footnote = pyglet.text.Label(footnote, font_size=self.footnotesize,
-            weight='bold', color=self.textcolor, batch=self.batch,
-            x=width_center(), y=from_bottom_edge(35),
-            anchor_x='center', anchor_y='center')
-
-        self.labels = [pyglet.text.Label('', font_size=self.choicesize,
-            weight='bold', color=self.textcolor, batch=self.batch,
-            x=window.width/8, y=(window.height*8)/10 - i*(self.choicesize*3/2),
-            anchor_x='left', anchor_y='center', font_name=self.fontlist)
-                       for i in range(self.pagesize)]
-
-        if have_shapes:
-            self.marker = pyglet.shapes.Polygon((0,0), (0,0), (0,0), color=[1] * 3, batch=self.batch)
-        else:
-            self.marker = self.batch.add(3, pyglet.gl.GL_POLYGON, None, ('v2i', (0,)*6,),
-                ('c3B', self.markercolors))
-
-        self.update_labels()
-
-        window.push_handlers(self.on_key_press, self.on_text,
-                             self.on_text_motion, self.on_draw)
-
-        # keep a reference to the current instance as pyglet>=1.4 Window.push_handlers
-        # only keep weak references to handlers so Menu subclasses will be deleted
-        self.instance = self
-
-    def textify(self, x):
-        if type(x) == bool:
-            return x and _('Yes') or _('No')
-        return str(x)
-
-    def update_labels(self):
-        for l in self.labels: l.text = 'Hello, bug!'
-
-        markerpos = self.selpos - self.disppos
-        i = 0
-        di = self.disppos
-        if not di == 0: # displacement of i
-            self.labels[i].text = '...'
-            i += 1
-        ending = int(di + self.pagesize < len(self.options))
-        while i < self.pagesize-ending and i+self.disppos < len(self.options):
-            k = self.options[i+di]
-            if k == 'Blank line':
-                self.labels[i].text = ''
-            elif k in self.values.keys() and not self.values[k] == None:
-                v = self.values[k]
-                self.labels[i].text = '%s:%7s' % (self.names[k].ljust(52), self.textify(v))
-            else:
-                self.labels[i].text = self.names[k]
-            i += 1
-        if ending:
-            self.labels[i].text = '...'
-        w, h, cs = window.width, window.height, self.choicesize
-        if have_shapes:
-            self.marker = pyglet.shapes.Polygon(
-                (w//10, int((h*8)/10 - markerpos*(cs*3/2) + cs/2)),
-                (w//9,  int((h*8)/10 - markerpos*(cs*3/2))),
-                (w//10, int((h*8)/10 - markerpos*(cs*3/2) - cs/2)),
-                color=(1,1,1), #(255, 55, 0),
-                batch=self.batch
-            )
-        else:
-            self.marker.vertices = [w//10, int((h*8)/10 - markerpos*(cs*3/2) + cs/2),
-                                w//9,  int((h*8)/10 - markerpos*(cs*3/2)),
-                                w//10, int((h*8)/10 - markerpos*(cs*3/2) - cs/2)]
-
-    def move_selection(self, steps, relative=True):
-        # FIXME:  pageup/pagedown can occasionally cause "Hello bug!" to be displayed
-        if relative:
-            self.selpos += steps
-        else:
-            self.selpos = steps
-        self.selpos = min(len(self.options)-1, max(0, self.selpos))
-        if self.disppos >= self.selpos and not self.disppos == 0:
-            self.disppos = max(0, self.selpos-1)
-        if self.disppos <= self.selpos - self.pagesize +1\
-          and not self.disppos == len(self.options) - self.pagesize:
-            self.disppos = max(0, min(len(self.options), self.selpos+1) - self.pagesize + 1)
-
-        if not self.selpos in (0, len(self.options)-1) and self.options[self.selpos] == 'Blank line':
-            self.move_selection(int(steps > 0)*2-1)
-        self.update_labels()
-
-    def on_key_press(self, sym, mod):
-        if sym == key.ESCAPE:
-            self.close()
-        elif sym in (key.RETURN, key.ENTER):
-            self.save()
-            self.close()
-        elif sym == key.SPACE:
-            self.select()
-        return pyglet.event.EVENT_HANDLED
-
-    def select(self):
-        k = self.options[self.selpos]
-        i = self.selpos
-        if k == "Blank line":
-            pass
-        elif k in self.actions.keys():
-            self.values[k] = self.actions[k](k)
-        elif type(self.values[k]) == bool:
-            self.values[k] = not self.values[k]  # todo: other data types
-        elif isinstance(self.values[k], Cycler):
-            self.values[k].nxt()
-        elif self.values[k] == None:
-            self.choose(k, i)
-            self.close()
-        if self.choose_once:
-            self.close()
-        self.update_labels()
-
-    def choose(self, k, i): # override this method in subclasses
-        print("Thank you for beta-testing our software.")
-
-    def close(self):
-        return window.remove_handlers(self.on_key_press, self.on_text,
-                                      self.on_text_motion, self.on_draw)
-
-    def save(self):
-        "Override me in subclasses."
-        return
-
-    def on_text_motion(self, evt):
-        if evt == key.MOTION_UP:            self.move_selection(steps=-1)
-        if evt == key.MOTION_DOWN:          self.move_selection(steps=1)
-        if evt == key.MOTION_PREVIOUS_PAGE: self.move_selection(steps=-self.pagesize)
-        if evt == key.MOTION_NEXT_PAGE:     self.move_selection(steps=self.pagesize)
-        return pyglet.event.EVENT_HANDLED
-
-    def on_text(self, evt):
-        return pyglet.event.EVENT_HANDLED # todo: entering values after select()
-
-    def on_draw(self):
-        window.clear()
-        self.batch.draw()
-        return pyglet.event.EVENT_HANDLED
-
-class MainMenu(Menu):
-    def __init__(self):
-        def NotImplemented():
-            raise NotImplementedError
-        ops = [('game', _('Choose Game Mode'), GameSelect),
-               ('sounds', _('Choose Sounds'), SoundSelect),
-               ('images', _('Choose Images'), ImageSelect),
-               ('user', _('Choose User'), UserScreen),
-               ('graph', _('Daily Progress Graph'), NotImplemented),
-               ('help', _('Help / Tutorial'), NotImplemented),
-               ('donate', _('Donate'), Notimplemented),
-               ('forum', _('Go to Forum / Mailing List'), NotImplemented)]
-        options =       [  op[0]         for op in ops]
-        names   = dict( [ (op[0], op[1]) for op in ops])
-        actions = dict( [ (op[0], op[2]) for op in ops])
-
 class UserScreen:
     def __new__(cls):
-        import menus_ui
+        from ui import menus as menus_ui
         return menus_ui.UserProfileDialog(
             window=window,
             users=get_users(),
@@ -2195,25 +1402,6 @@ class UserScreen:
             on_select_user=set_user,
             dark=cfg.BLACK_BACKGROUND,
         )
-
-class LanguageScreen(Menu):
-    def __init__(self):
-        self.languages = languages = [fn for fn in os.listdir(os.path.join('res', 'i18n')) if fn.lower().endswith('mo')]
-        try:
-            default = languages.index(cfg.LANGUAGE + '.mo')
-        except:
-            default = 0
-        Menu.__init__(self, options=languages,
-                      title=_("Please select your preferred language"),
-                      choose_once=True,
-                      default=default)
-    def save(self):
-        self.select()
-        Menu.save(self)
-
-    def choose(self, k, i):
-        newlang = self.languages[i]
-        # set the new language here
 
 RESTART_REQUESTED = False
 
@@ -2235,7 +1423,7 @@ def request_restart():
     pyglet.app.exit()
 
 def open_progress_screen():
-    import graph_ui
+    from ui import graph as graph_ui
     return graph_ui.ProgressScreen(
         window=window,
         stats_path=os.path.join(get_data_dir(), cfg.STATSFILE),
@@ -2252,7 +1440,7 @@ def _user_default_config():
     return CONFIGFILE_DEFAULT_CONTENTS
 
 def open_settings_screen():
-    import settings_ui
+    from ui import settings as settings_ui
     return settings_ui.SettingsScreen(
         window=window,
         config_path=os.path.join(get_data_dir(), CONFIGFILE),
@@ -2269,7 +1457,7 @@ class OptionsScreen:
 
 def persist_config_updates(updates):
     """Merge selected key/value pairs directly into current user's config.ini."""
-    import settings_ui
+    from ui import settings as settings_ui
     cfg_path = os.path.join(get_data_dir(), CONFIGFILE)
     user_defaults = _user_default_config()
     try:
@@ -2310,7 +1498,7 @@ def _on_sounds_applied():
 
 class GameSelect:
     def __new__(cls):
-        import menus_ui
+        from ui import menus as menus_ui
         return menus_ui.GameModeDialog(
             window=window,
             mode_obj=mode,
@@ -2321,7 +1509,7 @@ class GameSelect:
 
 class ImageSelect:
     def __new__(cls):
-        import menus_ui
+        from ui import menus as menus_ui
         return menus_ui.ImageSelectDialog(
             window=window,
             resourcepaths=resourcepaths,
@@ -2332,7 +1520,7 @@ class ImageSelect:
 
 class SoundSelect:
     def __new__(cls):
-        import menus_ui
+        from ui import menus as menus_ui
         return menus_ui.SoundSelectDialog(
             window=window,
             resourcepaths=resourcepaths,
@@ -2816,81 +2004,6 @@ class KeysListLabel:
             str_list.extend(['\n', _('O: Settings\n'), '\n', _('ESC: Exit\n')])
 
         self.label.text = ''.join(str_list)
-
-class TitleMessageLabel:
-    def __init__(self):
-        self.label = pyglet.text.Label(
-            _('Brain Workshop'),
-            #multiline = True, width = window.width // 2,
-            font_size=calc_fontsize(32), weight='bold', color = cfg.COLOR_TEXT,
-            x = width_center(), y = from_top_edge(25),
-            anchor_x = 'center', anchor_y = 'center')
-        self.label2 = pyglet.text.Label(
-            _('Version ') + str(VERSION),
-            font_size=calc_fontsize(14), weight='normal', color = cfg.COLOR_TEXT,
-            x = width_center(), y = from_top_edge(55),
-            anchor_x = 'center', anchor_y = 'center')
-
-    def draw(self):
-        self.label.draw()
-        self.label2.draw()
-
-class TitleKeysLabel:
-    def __init__(self):
-        str_list = []
-        if not (cfg.JAEGGI_MODE or CLINICAL_MODE):
-            str_list.append(_('C: Choose Game Mode\n'))
-            str_list.append(_('S: Choose Sounds\n'))
-            str_list.append(_('I: Choose Images\n'))
-        if not CLINICAL_MODE:
-            str_list.append(_('U: Choose User\n'))
-            str_list.append(_('G: Daily Progress Graph\n'))
-        str_list.append(_('H: Help / Tutorial\n'))
-        if not CLINICAL_MODE:
-            str_list.append(_('D: Donate\n'))
-            str_list.append(_('F: Go to Forum / Mailing List\n'))
-            str_list.append(_('O: Settings'))
-
-        self.keys = pyglet.text.Label(
-            ''.join(str_list),
-            multiline = True, width = scale_to_width(260),
-            font_size=calc_fontsize(12), weight='bold', color = cfg.COLOR_TEXT,
-            x = from_width_center(65), y = from_bottom_edge(260),
-            anchor_x = 'center', anchor_y = 'top')
-
-        self.space = pyglet.text.Label(
-            _('Press SPACE to enter the Workshop'),
-            font_size=calc_fontsize(20), weight='bold', color = (32, 32, 255, 255),
-            x = width_center(), y = from_bottom_edge(35),
-            anchor_x = 'center', anchor_y = 'center')
-    def draw(self):
-        self.space.draw()
-        self.keys.draw()
-
-
-# this is the word "brain" above the brain logo.
-class LogoUpperLabel:
-    def __init__(self):
-        self.label = pyglet.text.Label(
-            'Brain', # I think we shouldn't translate the program name.  Yes?
-            font_size=calc_fontsize(11), weight='bold',
-            color=cfg.COLOR_TEXT,
-            x=field.center_x, y=field.center_y + scale_to_height(30),
-            anchor_x='center', anchor_y='center')
-    def draw(self):
-        self.label.draw()
-
-# this is the word "workshop" below the brain logo.
-class LogoLowerLabel:
-    def __init__(self):
-        self.label = pyglet.text.Label(
-            'Workshop',
-            font_size=calc_fontsize(11), weight='bold',
-            color=cfg.COLOR_TEXT,
-            x=field.center_x, y=field.center_y - scale_to_height(27),
-            anchor_x='center', anchor_y='center')
-    def draw(self):
-        self.label.draw()
 
 # this is the word "Paused" which appears when the game is paused.
 class PausedLabel:
@@ -3492,6 +2605,9 @@ class Saccadic:
         self.counter = 0
         self.radius = scale_to_height(10)
         self.color = (0, 0, 255, 255)
+        self._rect = pyglet.shapes.Rectangle(
+            0, 0, self.radius * 2, self.radius * 2, color=self.color
+        ) if have_shapes else None
 
     def tick(self, dt):
         self.counter += 1
@@ -3515,15 +2631,20 @@ class Saccadic:
         y = height_center()
         if saccadic.position == 'left':
             x = self.radius
-        elif saccadic.position == 'right':
+        else:
             x = window.width - self.radius
-        pyglet.graphics.draw(4, pyglet.gl.GL_POLYGON, ('v2i', (
-            x - self.radius, y - self.radius,  # lower-left
-            x + self.radius, y - self.radius,  # lower-right
-            x + self.radius, y + self.radius,  # upper-right
-            x - self.radius, y + self.radius,  # upper-left
+        if have_shapes and self._rect is not None:
+            self._rect.x = x - self.radius
+            self._rect.y = y - self.radius
+            self._rect.draw()
+        else:
+            pyglet.graphics.draw(4, pyglet.gl.GL_POLYGON, ('v2i', (
+                x - self.radius, y - self.radius,  # lower-left
+                x + self.radius, y - self.radius,  # lower-right
+                x + self.radius, y + self.radius,  # upper-right
+                x - self.radius, y + self.radius,  # upper-left
 
-            )), ('c4B', self.color * 4))
+                )), ('c4B', self.color * 4))
 
 #                    self.square = batch.add(40, pyglet.gl.GL_POLYGON, None,
 #                                            ('v2i', xy), ('c4B', self.color * 40))
@@ -4413,7 +3534,6 @@ def _dashboard_active():
         'dashboard' in globals()
         and not CLINICAL_MODE
         and not mode.started
-        and not mode.draw_graph
         and not mode.saccadic
     )
 
@@ -4444,61 +3564,6 @@ def on_mouse_press(x, y, button, modifiers):
 def on_key_press(symbol, modifiers):
     if symbol == key.D and (modifiers & key.MOD_CTRL):
         dump_pyglet_info()
-
-    elif mode.title_screen and not mode.draw_graph:
-        if symbol == key.ESCAPE or symbol == key.X:
-            window.on_close()
-
-        elif symbol == key.SPACE:
-            mode.title_screen = False
-            #mode.shrink_brain = True
-            #pyglet.clock.schedule_interval(shrink_brain, 1/60.)
-
-        elif symbol == key.C and not cfg.JAEGGI_MODE:
-            GameSelect()
-
-        elif symbol == key.I and not cfg.JAEGGI_MODE:
-            ImageSelect()
-
-        elif symbol == key.H:
-            webbrowser.open_new_tab(WEB_TUTORIAL)
-
-        elif symbol == key.D and not CLINICAL_MODE:
-            webbrowser.open_new_tab(WEB_DONATE)
-
-        elif symbol == key.V and DEBUG:
-            OptionsScreen()
-
-        elif symbol == key.G:
-            open_progress_screen()
-
-        elif symbol == key.U:
-            UserScreen()
-
-        elif symbol == key.L:
-            LanguageScreen()
-
-        elif symbol == key.S and not cfg.JAEGGI_MODE:
-            SoundSelect()
-
-        elif symbol == key.F:
-            webbrowser.open_new_tab(WEB_FORUM)
-
-        elif symbol == key.O and not CLINICAL_MODE:
-            open_settings_screen()
-
-    elif mode.draw_graph:
-        if symbol == key.ESCAPE or symbol == key.G or symbol == key.X:
-            mode.draw_graph = False
-
-        #elif symbol == key.E and (modifiers & key.MOD_CTRL):
-            #graph.export_data()
-
-        elif symbol == key.N:
-            graph.next_nonempty_mode()
-
-        elif symbol == key.M:
-            graph.next_style()
 
     elif mode.saccadic:
         if symbol in (key.ESCAPE, key.E, key.X, key.SPACE):
@@ -4699,25 +3764,13 @@ def on_key_press(symbol, modifiers):
 # the loop where everything is drawn on the screen.
 @window.event
 def on_draw():
-    if mode.shrink_brain:
-        return
     window.clear()
-    if mode.draw_graph:
-        graph.draw()
-    elif mode.saccadic:
+    if mode.saccadic:
         saccadic.draw()
     elif _dashboard_active():
         dashboard.draw()
-    elif mode.title_screen:
-        brain_graphic.draw()
-        titleMessageLabel.draw()
-        titleKeysLabel.draw()
     else:
         batch.draw()
-        if not mode.started and not CLINICAL_MODE:
-            brain_icon.draw()
-            logoUpperLabel.draw()
-            logoLowerLabel.draw()
     for label in input_labels:
         label.draw()
 
@@ -4759,20 +3812,6 @@ def update(dt):
             mode.tick = 0
 pyglet.clock.schedule_interval(update, TICK_DURATION)
 
-angle = 0
-def pulsate(dt):
-    global angle
-    if mode.started: return
-    if not window.visible: return
-    angle += 15
-    if angle == 360:
-        angle = 0
-    r = 0
-    g = 0
-    b = 191 + min(64, int(80 * math.cos(math.radians(angle))))
-    spaceLabel.label.color = (r, g, b, 255)
-#pyglet.clock.schedule_interval(pulsate, 1/20.)
-
 #
 # --- END EVENT LOOP SECTION ----------------------------------------------
 #
@@ -4800,7 +3839,6 @@ mode = Mode()
 field = Field()
 visuals = [Visual() for i in range(4)]
 stats = Stats()
-graph = Graph()
 circles = Circles()
 saccadic = Saccadic()
 
@@ -4808,10 +3846,6 @@ updateLabel = UpdateLabel()
 gameModeLabel = GameModeLabel()
 jaeggiWarningLabel = JaeggiWarningLabel()
 keysListLabel = KeysListLabel()
-logoUpperLabel = LogoUpperLabel()
-logoLowerLabel = LogoLowerLabel()
-titleMessageLabel = TitleMessageLabel()
-titleKeysLabel = TitleKeysLabel()
 pausedLabel = PausedLabel()
 congratsLabel = CongratsLabel()
 sessionInfoLabel = SessionInfoLabel()
@@ -4837,36 +3871,8 @@ stats.retrieve_progress()
 
 update_all_labels()
 
-# Initialize brain sprite
-brain_icon = pyglet.sprite.Sprite(pyglet.image.load(random.choice(resourcepaths['misc']['brain'])))
-pos = (field.center_x - brain_icon.width//2,
-       field.center_y - brain_icon.height//2,
-       0)
-brain_icon.position = pos
-
-if cfg.BLACK_BACKGROUND:
-    brain_graphic = pyglet.sprite.Sprite(pyglet.image.load(random.choice(resourcepaths['misc']['splash-black'])))
-else:
-    brain_graphic = pyglet.sprite.Sprite(pyglet.image.load(random.choice(resourcepaths['misc']['splash'])))
-pos = (field.center_x - brain_graphic.width//2,
-       field.center_y - brain_graphic.height//2 + 40,
-       0)
-brain_graphic.position = pos
-def scale_brain(dt):
-    brain_graphic.scale = dt
-    brain_graphic.x = field.center_x - brain_graphic.image.width//2  + scale_to_width(2) + (brain_graphic.image.width - brain_graphic.width) // 2
-    brain_graphic.y = field.center_y - brain_graphic.image.height//2 + scale_to_height(60) + (brain_graphic.image.height - brain_graphic.height) // 2
-    window.clear()
-    brain_graphic.draw()
-    if brain_graphic.width < 56:
-        mode.shrink_brain = False
-        pyglet.clock.unschedule(scale_brain)
-        brain_graphic.scale = 1
-        brain_graphic.position = (field.center_x - brain_graphic.width//2,
-                           field.center_y - brain_graphic.height//2 + 40)
-
 def apply_live_theme(dark, save=True):
-    import settings_ui
+    from ui import settings as settings_ui
     cfg.BLACK_BACKGROUND = bool(dark)
     cfg_path = os.path.join(get_data_dir(), CONFIGFILE)
     user_defaults = _user_default_config()
@@ -5048,7 +4054,7 @@ def _dashboard_clear_stats():
     dashboard.mark_dirty()
 
 
-import dashboard_ui
+from ui import dashboard as dashboard_ui
 dashboard = dashboard_ui.DashboardScreen(
     window=window,
     callbacks={
@@ -5078,9 +4084,8 @@ dashboard = dashboard_ui.DashboardScreen(
 _last_layout_size = (window.width, window.height)
 
 def rebuild_game_layout(width, height):
-    global _last_layout_size, batch, field, visuals, graph, circles, saccadic
+    global _last_layout_size, batch, field, visuals, circles, saccadic
     global updateLabel, gameModeLabel, jaeggiWarningLabel, keysListLabel
-    global logoUpperLabel, logoLowerLabel, titleMessageLabel, titleKeysLabel
     global pausedLabel, congratsLabel, sessionInfoLabel, thresholdLabel
     global spaceLabel, analysisLabel, chartTitleLabel, chartLabel
     global averageLabel, todayLabel, trialsRemainingLabel, arithmeticAnswerLabel
@@ -5105,7 +4110,6 @@ def rebuild_game_layout(width, height):
     prev_congrats = congratsLabel.label.text if 'congratsLabel' in globals() else ''
     prev_tone = getattr(congratsLabel, 'last_tone', 'neutral') if 'congratsLabel' in globals() else 'neutral'
     prev_analysis = analysisLabel.label.text if 'analysisLabel' in globals() else ''
-    prev_graph_mode = graph.graph if 'graph' in globals() else mode.mode
 
     batch = pyglet.graphics.Batch()
     field = Field()
@@ -5123,10 +4127,6 @@ def rebuild_game_layout(width, height):
         if l2 is not None:
             visuals[i].letters2 = l2
 
-    graph = Graph()
-    graph.graph = prev_graph_mode
-    if mode.draw_graph:
-        graph.parse_stats()
     circles = Circles()
     saccadic = Saccadic()
 
@@ -5134,10 +4134,6 @@ def rebuild_game_layout(width, height):
     gameModeLabel = GameModeLabel()
     jaeggiWarningLabel = JaeggiWarningLabel()
     keysListLabel = KeysListLabel()
-    logoUpperLabel = LogoUpperLabel()
-    logoLowerLabel = LogoLowerLabel()
-    titleMessageLabel = TitleMessageLabel()
-    titleKeysLabel = TitleKeysLabel()
     pausedLabel = PausedLabel()
     congratsLabel = CongratsLabel()
     congratsLabel.label.text = prev_congrats

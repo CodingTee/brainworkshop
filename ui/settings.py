@@ -770,7 +770,7 @@ class SettingsScreen:
     _active_instance = None
 
     def _setup_palette(self):
-        from ui_theme import get_palette
+        from ui.theme import get_palette
         base = get_palette(dark=self.dark)
         self.pal = {
             'bg': base['bg'],

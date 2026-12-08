@@ -20,7 +20,7 @@ from pyglet import shapes
 from pyglet.graphics import Group
 from pyglet.window import key, mouse
 
-from ui_theme import UIBuilder, clamp, get_palette, pt_in, truncate, ui_scale_for
+from ui.theme import UIBuilder, clamp, get_palette, pt_in, truncate, ui_scale_for
 
 
 METRIC_STYLES = [
