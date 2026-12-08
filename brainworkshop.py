@@ -290,8 +290,8 @@ WINDOW_FULLSCREEN = False
 
 # Window size in windowed mode.
 # Minimum recommended values: width = 800, height = 600
-WINDOW_WIDTH = 912
-WINDOW_HEIGHT = 684
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 900
 
 # Skip title screen?
 SKIP_TITLE_SCREEN = False
@@ -651,6 +651,8 @@ if get_argv('--configfile'):
 
 messagequeue = [] # add messages generated during loading here
 class Message:
+    fontlist_serif = ['Times New Roman', 'Serif', 'Helvetica', 'Arial']
+
     def __init__(self, msg):
         if not 'window' in globals():
             print(msg)               # dump it to console just in case
@@ -817,52 +819,55 @@ load_last_user('defaults.ini')
 
 cfg = parse_config(CONFIGFILE)
 
-if CLINICAL_MODE:
-    cfg.JAEGGI_INTERFACE_DEFAULT_SCORING = False
-    cfg.JAEGGI_MODE                      = True
-    cfg.JAEGGI_FORCE_OPTIONS             = True
-    cfg.JAEGGI_FORCE_OPTIONS_ADDITIONAL  = True
-    cfg.SKIP_TITLE_SCREEN                = True
-    cfg.USE_MUSIC                        = False
-elif cfg.JAEGGI_INTERFACE_DEFAULT_SCORING:
-    cfg.ANIMATE_SQUARES         = False
-    cfg.OLD_STYLE_SQUARES       = True
-    cfg.OLD_STYLE_SHARP_CORNERS = True
-    cfg.GRIDLINES               = False
-    cfg.CROSSHAIRS              = True
-    cfg.SHOW_FEEDBACK           = False
-    cfg.BLACK_BACKGROUND        = True
-    cfg.WINDOW_FULLSCREEN       = True
-    cfg.HIDE_TEXT               = True
-    cfg.FIELD_EXPAND            = True
+def _apply_cfg_overrides(cfg_obj):
+    if CLINICAL_MODE:
+        cfg_obj.JAEGGI_INTERFACE_DEFAULT_SCORING = False
+        cfg_obj.JAEGGI_MODE                      = True
+        cfg_obj.JAEGGI_FORCE_OPTIONS             = True
+        cfg_obj.JAEGGI_FORCE_OPTIONS_ADDITIONAL  = True
+        cfg_obj.SKIP_TITLE_SCREEN                = True
+        cfg_obj.USE_MUSIC                        = False
+    elif cfg_obj.JAEGGI_INTERFACE_DEFAULT_SCORING:
+        cfg_obj.ANIMATE_SQUARES         = False
+        cfg_obj.OLD_STYLE_SQUARES       = True
+        cfg_obj.OLD_STYLE_SHARP_CORNERS = True
+        cfg_obj.GRIDLINES               = False
+        cfg_obj.CROSSHAIRS              = True
+        cfg_obj.SHOW_FEEDBACK           = False
+        cfg_obj.BLACK_BACKGROUND        = True
+        cfg_obj.WINDOW_FULLSCREEN       = True
+        cfg_obj.HIDE_TEXT               = True
+        cfg_obj.FIELD_EXPAND            = True
 
-if cfg.JAEGGI_MODE and not cfg.JAEGGI_INTERFACE_DEFAULT_SCORING:
-    cfg.GAME_MODE      = 2
-    cfg.VARIABLE_NBACK = 0
-    cfg.JAEGGI_SCORING = True
-    if cfg.JAEGGI_FORCE_OPTIONS:
-        cfg.AUDIO1_SETS = ['letters']
-        cfg.ANIMATE_SQUARES   = False
-        cfg.OLD_STYLE_SQUARES = True
-        cfg.OLD_STYLE_SHARP_CORNERS = True
-        cfg.GRIDLINES     = False
-        cfg.CROSSHAIRS    = True
-        cfg.SHOW_FEEDBACK = False
-        cfg.THRESHOLD_FALLBACK_SESSIONS = 1
-        cfg.NUM_TRIALS_FACTOR   = 1
-        cfg.NUM_TRIALS_EXPONENT = 1
-    if cfg.JAEGGI_FORCE_OPTIONS_ADDITIONAL:
-        cfg.BLACK_BACKGROUND  = True
-        cfg.WINDOW_FULLSCREEN = True
-        cfg.HIDE_TEXT    = True
-        cfg.FIELD_EXPAND = True
+    if cfg_obj.JAEGGI_MODE and not cfg_obj.JAEGGI_INTERFACE_DEFAULT_SCORING:
+        cfg_obj.GAME_MODE      = 2
+        cfg_obj.VARIABLE_NBACK = 0
+        cfg_obj.JAEGGI_SCORING = True
+        if cfg_obj.JAEGGI_FORCE_OPTIONS:
+            cfg_obj.AUDIO1_SETS = ['letters']
+            cfg_obj.ANIMATE_SQUARES   = False
+            cfg_obj.OLD_STYLE_SQUARES = True
+            cfg_obj.OLD_STYLE_SHARP_CORNERS = True
+            cfg_obj.GRIDLINES     = False
+            cfg_obj.CROSSHAIRS    = True
+            cfg_obj.SHOW_FEEDBACK = False
+            cfg_obj.THRESHOLD_FALLBACK_SESSIONS = 1
+            cfg_obj.NUM_TRIALS_FACTOR   = 1
+            cfg_obj.NUM_TRIALS_EXPONENT = 1
+        if cfg_obj.JAEGGI_FORCE_OPTIONS_ADDITIONAL:
+            cfg_obj.BLACK_BACKGROUND  = True
+            cfg_obj.WINDOW_FULLSCREEN = True
+            cfg_obj.HIDE_TEXT    = True
+            cfg_obj.FIELD_EXPAND = True
 
-if not cfg.USE_SESSION_FEEDBACK:
-    cfg.USE_MUSIC    = False
-    cfg.USE_APPLAUSE = False
+    if not cfg_obj.USE_SESSION_FEEDBACK:
+        cfg_obj.USE_MUSIC    = False
+        cfg_obj.USE_APPLAUSE = False
 
-if cfg.BLACK_BACKGROUND:
-    cfg.COLOR_TEXT = cfg.COLOR_TEXT_BLK
+    if cfg_obj.BLACK_BACKGROUND:
+        cfg_obj.COLOR_TEXT = cfg_obj.COLOR_TEXT_BLK
+
+_apply_cfg_overrides(cfg)
 def get_threshold_advance():
     if cfg.JAEGGI_SCORING:
         return cfg.JAEGGI_ADVANCE
@@ -1108,13 +1113,25 @@ class MyWindow(pyglet.window.Window):
         pass
     def on_key_release(self, symbol, modifiers):
         pass
+    def on_resize(self, width, height):
+        super().on_resize(width, height)
+        if 'rebuild_game_layout' in globals():
+            rebuild_game_layout(width, height)
+_display_mod = getattr(pyglet, 'display', None) or pyglet.canvas
+screen = _display_mod.get_display().get_default_screen()
 if cfg.WINDOW_FULLSCREEN:
-    screen = pyglet.canvas.get_display().get_default_screen()
     cfg.WINDOW_WIDTH_FULLSCREEN  = screen.width
     cfg.WINDOW_HEIGHT_FULLSCREEN = screen.height
     window = MyWindow(cfg.WINDOW_WIDTH_FULLSCREEN, cfg.WINDOW_HEIGHT_FULLSCREEN, caption=''.join(caption), style=style, vsync=VSYNC, fullscreen=True)
 else:
-    window = MyWindow(cfg.WINDOW_WIDTH, cfg.WINDOW_HEIGHT, caption=''.join(caption), style=style, vsync=VSYNC)
+    win_w = max(800, min(int(cfg.WINDOW_WIDTH), max(800, screen.width - 40)))
+    win_h = max(600, min(int(cfg.WINDOW_HEIGHT), max(600, screen.height - 90)))
+    window = MyWindow(win_w, win_h, caption=''.join(caption), style=style, vsync=VSYNC, resizable=True)
+    window.set_minimum_size(800, 600)
+    try:
+        window.set_location(max(0, (screen.width - win_w) // 2), max(30, (screen.height - win_h) // 2 - 15))
+    except Exception:
+        pass
 
 #if DEBUG:
 #    window.push_handlers(pyglet.window.event.WindowEventLogger())
@@ -1131,7 +1148,8 @@ else:
 if cfg.WINDOW_FULLSCREEN:
     window.maximize()
     window.set_fullscreen(cfg.WINDOW_FULLSCREEN)
-    window.set_mouse_visible(False)
+    if CLINICAL_MODE:
+        window.set_mouse_visible(False)
 
 
 # All changeable game state variables are located in an instance of the Mode class
@@ -1341,10 +1359,7 @@ class Mode:
         self.sound_select = False
         self.draw_graph = False
         self.saccadic = False
-        if cfg.SKIP_TITLE_SCREEN:
-            self.title_screen = False
-        else:
-            self.title_screen = True
+        self.title_screen = False
         self.shrink_brain = False
 
         self.session_number = 0
@@ -2169,30 +2184,17 @@ class MainMenu(Menu):
         names   = dict( [ (op[0], op[1]) for op in ops])
         actions = dict( [ (op[0], op[2]) for op in ops])
 
-class UserScreen(Menu):
-    def __init__(self):
-
-        self.users = users = [_("New user"), 'Blank line'] + get_users()
-        Menu.__init__(self, options=users,
-                      #actions=dict([(user, choose_user) for user in users]),
-                      title=_("Please select your user profile"),
-                      choose_once=True,
-                      default=users.index(USER))
-
-    def save(self):
-        self.select() # Enter should choose a user too
-        Menu.save(self)
-
-    def choose(self, k, i):
-        newuser = self.users[i]
-        if newuser == _("New user"):
-            # TODO Don't allow the user to create a username that's an empty string
-            if sys.version_info[0] == 2: # python 2
-                textInput = TextInputScreen(_("Enter new user name:"), USER, callback=set_user, catch=' ')
-            else:
-                textInput = TextInputScreen3(_("Enter new user name:"), USER, callback=set_user, catch=' ')
-        else:
-            set_user(newuser)
+class UserScreen:
+    def __new__(cls):
+        import menus_ui
+        return menus_ui.UserProfileDialog(
+            window=window,
+            users=get_users(),
+            current_user=USER,
+            data_dir=get_data_dir(),
+            on_select_user=set_user,
+            dark=cfg.BLACK_BACKGROUND,
+        )
 
 class LanguageScreen(Menu):
     def __init__(self):
@@ -2213,252 +2215,132 @@ class LanguageScreen(Menu):
         newlang = self.languages[i]
         # set the new language here
 
-class OptionsScreen(Menu):
-    def __init__(self):
-        """
-        Sorta works.  Not yet useful, though.
-        """
-        options = list(cfg)
-        options.sort()
-        Menu.__init__(self, options=options, values=cfg, title=_('Configuration'))
+RESTART_REQUESTED = False
+
+def request_restart():
+    global RESTART_REQUESTED
+    RESTART_REQUESTED = True
+    try:
+        save_last_user('defaults.ini')
+    except Exception:
+        pass
+    try:
+        sound_stop()
+    except Exception:
+        pass
+    try:
+        window.close()
+    except Exception:
+        pass
+    pyglet.app.exit()
+
+def open_progress_screen():
+    import graph_ui
+    return graph_ui.ProgressScreen(
+        window=window,
+        stats_path=os.path.join(get_data_dir(), cfg.STATSFILE),
+        mode_obj=mode,
+        cfg_obj=cfg,
+        adv_th=get_threshold_advance(),
+        flb_th=get_threshold_fallback(),
+        dark=cfg.BLACK_BACKGROUND,
+    )
+
+def _user_default_config():
+    if USER.lower() != 'default':
+        return CONFIGFILE_DEFAULT_CONTENTS.replace('stats.txt', USER + '-stats.txt')
+    return CONFIGFILE_DEFAULT_CONTENTS
+
+def open_settings_screen():
+    import settings_ui
+    return settings_ui.SettingsScreen(
+        window=window,
+        config_path=os.path.join(get_data_dir(), CONFIGFILE),
+        default_contents=_user_default_config(),
+        resourcepaths=resourcepaths,
+        black_background=cfg.BLACK_BACKGROUND,
+        on_save_restart=request_restart,
+    )
+
+class OptionsScreen:
+    def __new__(cls):
+        return open_settings_screen()
 
 
-class GameSelect(Menu):
-    def __init__(self):
-        modalities = ['position1', 'color', 'image', 'audio', 'audio2', 'arithmetic']
-        options = modalities[:]
-        names = dict([(m, _("Use %s") % m) for m in modalities])
-        names['position1'] = _("Use position")
-        options.extend(["Blank line", 'combination', "Blank line", 'variable',
-            'crab', "Blank line", 'multi', 'multimode', 'Blank line',
-            'selfpaced', "Blank line", 'interference'])
-        names['combination'] = _('Combination N-back mode')
-        names['variable'] = _('Use variable N-Back levels')
-        names['crab'] = _('Crab-back mode (reverse order of sets of N stimuli)')
-        names['multi'] = _('Simultaneous visual stimuli')
-        names['multimode'] = _('Simultaneous stimuli differentiated by')
-        names['selfpaced'] = _('Self-paced mode')
-        names['interference'] = _('Interference (tricky stimulus generation)')
-        vals = dict([[op, None] for op in options])
-        curmodes = mode.modalities[mode.mode]
-        interference_options = [i / 8. for i in range(0, 9)]
-        if not cfg.DEFAULT_CHANCE_OF_INTERFERENCE in interference_options:
-            interference_options.append(cfg.DEFAULT_CHANCE_OF_INTERFERENCE)
-        interference_options.sort()
-        if cfg.CHANCE_OF_INTERFERENCE in interference_options:
-            interference_default = interference_options.index(cfg.CHANCE_OF_INTERFERENCE)
-        else:
-            interference_default = 3
-        vals['interference'] = PercentCycler(values=interference_options, default=interference_default)
-        vals['combination'] = 'visvis' in curmodes
-        vals['variable'] = bool(cfg.VARIABLE_NBACK)
-        vals['crab'] = bool(mode.flags[mode.mode]['crab'])
-        vals['multi'] = Cycler(values=[1,2,3,4], default=mode.flags[mode.mode]['multi']-1)
-        vals['multimode'] = Cycler(values=['color', 'image'], default=cfg.MULTI_MODE)
-        vals['selfpaced'] = bool(mode.flags[mode.mode]['selfpaced'])
-        for m in modalities:
-            vals[m] = m in curmodes
-        Menu.__init__(self, options, vals, names=names, title=_('Choose your game mode'))
-        self.modelabel = pyglet.text.Label('', font_size=self.titlesize,
-            weight='normal', color=(0,0,0,255), batch=self.batch,
-            x=width_center(), y=(window.height*1)/10,
-            anchor_x='center', anchor_y='center')
-        self.update_labels()
-        self.newmode = mode.mode # self.newmode will be False if an invalid mode is chosen
+def persist_config_updates(updates):
+    """Merge selected key/value pairs directly into current user's config.ini."""
+    import settings_ui
+    cfg_path = os.path.join(get_data_dir(), CONFIGFILE)
+    user_defaults = _user_default_config()
+    try:
+        _, raw_vals = settings_ui.load_raw_config(user_defaults, cfg_path)
+        raw_vals.update(updates)
+        settings_ui.save_config_file(user_defaults, cfg_path, raw_vals)
+    except Exception as e:
+        debug_msg(e)
 
-    def update_labels(self):
-        self.calc_mode()
-        try:
-            if self.newmode:
-                self.modelabel.text = mode.long_mode_names[self.newmode] + \
-                    (self.values['variable'] and ' V.' or '') + ' N-Back'
-            else:
-                self.modelabel.text = _("An invalid mode has been selected.")
-        except AttributeError:
-            pass
-        Menu.update_labels(self)
+def _on_game_mode_applied():
+    if not mode.manual:
+        mode.enforce_standard_mode()
+        stats.retrieve_progress()
+    persist_config_updates({
+        'GAME_MODE': int(mode.mode),
+        'VARIABLE_NBACK': int(bool(cfg.VARIABLE_NBACK)),
+        'MULTI_MODE': str(cfg.MULTI_MODE),
+        'DEFAULT_CHANCE_OF_INTERFERENCE': float(cfg.CHANCE_OF_INTERFERENCE),
+    })
+    cfg.DEFAULT_CHANCE_OF_INTERFERENCE = float(cfg.CHANCE_OF_INTERFERENCE)
+    update_all_labels()
+    circles.update()
 
-    def calc_mode(self):
-        modes = [k for (k, v) in self.values.items() if v and not isinstance(v, Cycler)]
-        crab = 'crab' in modes
-        if 'variable' in modes:  modes.remove('variable')
-        if 'combination' in modes:
-            modes.remove('combination')
-            modes.extend(['visvis', 'visaudio', 'audiovis']) # audio should already be there
-        base = 0
-        base += 256 * (self.values['multi'].value()-1)
-        if 'crab' in modes:
-            modes.remove('crab')
-            base += 128
-        if 'selfpaced' in modes:
-            modes.remove('selfpaced')
-            base += 1024
+def _on_images_applied():
+    persist_config_updates({
+        'IMAGE_SETS': list(cfg.IMAGE_SETS),
+    })
+    update_all_labels()
 
-        candidates = set([k for k,v in mode.modalities.items() if not
-                         [True for m in modes if not m in v] and not
-                         [True for m in v if not m in modes]])
-        candidates = candidates & set(range(0, 128))
-        if len(candidates) == 1:
-            candidate = list(candidates)[0] + base
-            if candidate in mode.modalities:
-                self.newmode = candidate
-            else: self.newmode = False
-        else:
-            if DEBUG: print(candidates, base)
-            self.newmode = False
+def _on_sounds_applied():
+    persist_config_updates({
+        'AUDIO1_SETS': list(cfg.AUDIO1_SETS),
+        'AUDIO2_SETS': list(cfg.AUDIO2_SETS),
+        'CHANNEL_AUDIO1': str(cfg.CHANNEL_AUDIO1),
+        'CHANNEL_AUDIO2': str(cfg.CHANNEL_AUDIO2),
+    })
+    update_all_labels()
 
-    def close(self):
-        Menu.close(self)
-        if not mode.manual:
-            mode.enforce_standard_mode()
-            stats.retrieve_progress()
-        update_all_labels()
-        circles.update()
+class GameSelect:
+    def __new__(cls):
+        import menus_ui
+        return menus_ui.GameModeDialog(
+            window=window,
+            mode_obj=mode,
+            cfg_obj=cfg,
+            on_apply_callback=_on_game_mode_applied,
+            dark=cfg.BLACK_BACKGROUND,
+        )
 
-    def save(self):
-        self.calc_mode()
-        cfg.VARIABLE_NBACK = self.values['variable']
-        cfg.MULTI_MODE = self.values['multimode'].value()
-        cfg.CHANCE_OF_INTERFERENCE = self.values['interference'].value()
-        if self.newmode:
-            mode.mode = self.newmode
+class ImageSelect:
+    def __new__(cls):
+        import menus_ui
+        return menus_ui.ImageSelectDialog(
+            window=window,
+            resourcepaths=resourcepaths,
+            cfg_obj=cfg,
+            on_apply_callback=_on_images_applied,
+            dark=cfg.BLACK_BACKGROUND,
+        )
 
-
-    def select(self):
-        choice = self.options[self.selpos]
-        if choice == 'combination':
-            self.values['arithmetic'] = False
-            self.values['image']      = False
-            self.values['audio2']     = False
-            self.values['audio']      = True
-            self.values['multi'].i    = 0 # no multi mode
-        elif choice == 'arithmetic':
-            self.values['image']       = False
-            self.values['audio']       = False
-            self.values['audio2']      = False
-            self.values['combination'] = False
-            self.values['multi'].i     = 0
-        elif choice == 'audio':
-            self.values['arithmetic'] = False
-            if self.values['audio']:
-                self.values['combination'] = False
-                self.values['audio2']      = False
-        elif choice == 'audio2':
-            self.values['audio']       = True
-            self.values['combination'] = False
-            self.values['arithmetic']  = False
-        elif choice == 'image':
-            self.values['combination'] = False
-            self.values['arithmetic'] = False
-            if self.values['multi'].value() > 1 and not self.values['image']:
-                self.values['color'] = False
-                self.values['multimode'].choose('color')
-        elif choice == 'color':
-            if self.values['multi'].value() > 1 and not self.values['color']:
-                self.values['image'] = False
-                self.values['multimode'].choose('image')
-        elif choice == 'multi':
-            self.values['arithmetic'] = False
-            self.values['combination'] = False
-            self.values[self.values['multimode'].value()] = False
-        elif choice == 'multimode' and self.values['multi'].value() > 1:
-            mm = self.values['multimode'].value() # what we're changing from
-            notmm = (mm == 'image') and 'color' or 'image' # changing to
-            self.values[mm] = self.values[notmm]
-            self.values[notmm] = False
-
-
-        Menu.select(self)
-        modes = [k for k,v in self.values.items() if v]
-        if not [v for k,v in self.values.items()
-                  if v and not k in ('crab', 'combination', 'variable')] \
-           or len(modes) == 1 and modes[0] in ['image', 'color']:
-            self.values['position1'] = True
-            self.update_labels()
-        self.calc_mode()
-
-class ImageSelect(Menu):
-    def __init__(self):
-        imagesets = resourcepaths['sprites']
-        self.new_sets = {}
-        for image in imagesets:
-            self.new_sets[image] = image in cfg.IMAGE_SETS
-        options = list(self.new_sets)
-        options.sort()
-        vals = self.new_sets
-        Menu.__init__(self, options, vals, title=_('Choose images to use for the Image n-back tasks.'))
-
-    def close(self):
-        while cfg.IMAGE_SETS:
-            cfg.IMAGE_SETS.remove(cfg.IMAGE_SETS[0])
-        for k,v in self.new_sets.items():
-            if v: cfg.IMAGE_SETS.append(k)
-        Menu.close(self)
-        update_all_labels()
-
-    def select(self):
-        Menu.select(self)
-        if not [val for val in self.values.values() if (val and not isinstance(val, Cycler))]:
-            i = 0
-            if self.selpos == 0:
-                i = random.randint(1, len(self.options)-1)
-            self.values[self.options[i]] = True
-            self.update_labels()
-
-class SoundSelect(Menu):
-    def __init__(self):
-        audiosets = resourcepaths['sounds'] # we don't want to delete 'operations' from resourcepaths['sounds']
-        self.new_sets = {}
-        for audio in audiosets:
-            if not audio == 'operations':
-                self.new_sets['1'+audio] = audio in cfg.AUDIO1_SETS
-                self.new_sets['2'+audio] = audio in cfg.AUDIO2_SETS
-        for audio in audiosets:
-            if not audio == 'operations':
-                self.new_sets['2'+audio] = audio in cfg.AUDIO2_SETS
-        options = list(self.new_sets)
-        options.sort()
-        options.insert(len(self.new_sets)//2, "Blank line") # Menu.update_labels and .select will ignore this
-        options.append("Blank line")
-        options.extend(['cfg.CHANNEL_AUDIO1', 'cfg.CHANNEL_AUDIO2'])
-        lcr = ['left', 'right', 'center']
-        vals = self.new_sets
-        vals['cfg.CHANNEL_AUDIO1'] = Cycler(lcr, default=lcr.index(cfg.CHANNEL_AUDIO1))
-        vals['cfg.CHANNEL_AUDIO2'] = Cycler(lcr, default=lcr.index(cfg.CHANNEL_AUDIO2))
-        names = {}
-        for op in options:
-            if op.startswith('1') or op.startswith('2'):
-                names[op] = _("Use sound set '%s' for channel %s") % (op[1:], op[0])
-            elif 'CHANNEL_AUDIO' in op:
-                names[op] = 'Channel %i is' % (op[-1]=='2' and 2 or 1)
-        Menu.__init__(self, options, vals, {}, names, title=_('Choose sound sets to Sound n-back tasks.'))
-
-    def close(self):
-        cfg.AUDIO1_SETS = []
-        cfg.AUDIO2_SETS = []
-        for k,v in self.new_sets.items():
-            if   k.startswith('1') and v: cfg.AUDIO1_SETS.append(k[1:])
-            elif k.startswith('2') and v: cfg.AUDIO2_SETS.append(k[1:])
-        cfg.CHANNEL_AUDIO1  = self.values['cfg.CHANNEL_AUDIO1'].value()
-        cfg.CHANNEL_AUDIO2 = self.values['cfg.CHANNEL_AUDIO2'].value()
-        Menu.close(self)
-        update_all_labels()
-
-    def select(self):
-        Menu.select(self)
-        for c in ('1', '2'):
-            if not [v for k,v in self.values.items() if (k.startswith(c) and v and not isinstance(v, Cycler))]:
-                options = list(resourcepaths['sounds'])
-                options.remove('operations')
-                i = 0
-                if self.selpos == 0:
-                    i = random.randint(1, len(options)-1)
-                elif self.selpos==len(options)+1:
-                    i = random.randint(len(options)+2, 2*len(options))
-                elif self.selpos > len(options)+1:
-                    i = len(options)+1
-                self.values[self.options[i]] = True
-            self.update_labels()
+class SoundSelect:
+    def __new__(cls):
+        import menus_ui
+        return menus_ui.SoundSelectDialog(
+            window=window,
+            resourcepaths=resourcepaths,
+            sounds_dict=sounds,
+            cfg_obj=cfg,
+            on_apply_callback=_on_sounds_applied,
+            dark=cfg.BLACK_BACKGROUND,
+        )
 
 # this class controls the field.
 # the field is the grid on which the squares appear
@@ -2740,18 +2622,16 @@ class Circles:
             self.invisible = [255, 255, 255, 0]
 
         self.circle = []
+        size = self.radius * 2
         for index in range(0, cfg.THRESHOLD_FALLBACK_SESSIONS - 1):
             if have_shapes:
-                self.circle.append([pyglet.shapes.Rectangle(self.start_x + self.distance * index - self.radius,
-                                                            self.y + self.radius,
-                                                            self.start_x + self.distance * index + self.radius,
-                                                            self.y + self.radius,
-                                                            color=self.not_activated[:3], batch=batch),
-                                    pyglet.shapes.Rectangle(self.start_x + self.distance * index + self.radius,
-                                                            self.y - self.radius,
-                                                            self.start_x + self.distance * index - self.radius,
-                                                            self.y - self.radius,
-                                                            color=self.not_activated[:3], batch=batch)])
+                self.circle.append(pyglet.shapes.Rectangle(
+                    self.start_x + self.distance * index - self.radius,
+                    self.y - self.radius,
+                    size,
+                    size,
+                    color=tuple(self.not_activated),
+                    batch=batch))
             else:
                 self.circle.append(batch.add(4, pyglet.gl.GL_QUADS, None, ('v2i', (
                     self.start_x + self.distance * index - self.radius,
@@ -2767,24 +2647,29 @@ class Circles:
         self.update()
 
     def update(self):
+        n_total = len(self.circle)
+        n_active = min(n_total, max(0, cfg.THRESHOLD_FALLBACK_SESSIONS - 1))
         if mode.manual or mode.started or cfg.JAEGGI_MODE:
-            for i in range(0, cfg.THRESHOLD_FALLBACK_SESSIONS - 1):
+            for i in range(0, n_total):
                 if have_shapes:
-                    for j in range(2):
-                        self.circle[i][j].colors = (self.invisible * 4)
+                    self.circle[i].visible = False
                 else:
                     self.circle[i].colors = (self.invisible * 4)
         else:
-            for i in range(0, cfg.THRESHOLD_FALLBACK_SESSIONS - 1):
+            for i in range(0, n_active):
                 if have_shapes:
-                    for j in range(2):
-                        self.circle[i][j].colors = (self.not_activated * 4)
+                    self.circle[i].visible = True
+                    self.circle[i].color = tuple(self.not_activated)
                 else:
                     self.circle[i].colors = (self.not_activated * 4)
-            for i in range(0, mode.progress):
+            for i in range(n_active, n_total):
                 if have_shapes:
-                    for j in range(2):
-                        self.circle[i][j].colors = (self.activated * 4)
+                    self.circle[i].visible = False
+                else:
+                    self.circle[i].colors = (self.invisible * 4)
+            for i in range(0, min(mode.progress, n_active)):
+                if have_shapes:
+                    self.circle[i].color = tuple(self.activated)
                 else:
                     self.circle[i].colors = (self.activated * 4)
 
@@ -2928,7 +2813,7 @@ class KeysListLabel:
                     _('W: Brain Workshop Web Site\n')])
             if cfg.WINDOW_FULLSCREEN:
                 str_list.append(_('E: Saccadic Eye Exercise\n'))
-            str_list.extend(['\n', _('ESC: Exit\n')])
+            str_list.extend(['\n', _('O: Settings\n'), '\n', _('ESC: Exit\n')])
 
         self.label.text = ''.join(str_list)
 
@@ -2964,7 +2849,7 @@ class TitleKeysLabel:
         if not CLINICAL_MODE:
             str_list.append(_('D: Donate\n'))
             str_list.append(_('F: Go to Forum / Mailing List\n'))
-            str_list.append(_('O: Edit configuration file'))
+            str_list.append(_('O: Settings'))
 
         self.keys = pyglet.text.Label(
             ''.join(str_list),
@@ -3045,6 +2930,7 @@ class CongratsLabel:
             str_list.append(_('N-Back increased'))
         elif fallback:
             str_list.append(_('N-Back decreased'))
+        self.last_tone = 'advance' if advance else ('fallback' if fallback else 'neutral')
         self.label.text = ''.join(str_list)
 
 class FeedbackLabel:
@@ -3761,6 +3647,7 @@ class Stats:
 
     def parse_statsfile(self):
         self.clear()
+        self.full_history = []
         if os.path.isfile(os.path.join(get_data_dir(), cfg.STATSFILE)):
             try:
                 #last_session = []
@@ -4040,6 +3927,8 @@ def update_all_labels(do_analysis=False):
     trialsRemainingLabel.update()
 
     update_input_labels()
+    if 'dashboard' in globals():
+        dashboard.mark_dirty()
 
 def update_input_labels():
     arithmeticAnswerLabel.update()
@@ -4057,6 +3946,15 @@ def new_session():
     mode.trial_number = 0
     mode.started = True
     mode.paused = False
+    if 'dashboard' in globals():
+        dashboard.clear_session_banner()
+        dashboard.set_notice('')
+        dashboard.close_popovers()
+    if cfg.WINDOW_FULLSCREEN:
+        try:
+            window.set_mouse_visible(False)
+        except Exception:
+            pass
     circles.update()
 
     mode.sound_mode  = random.choice(cfg.AUDIO1_SETS)
@@ -4110,6 +4008,11 @@ def end_session(cancelled=False):
     for visual in visuals: visual.hide()
     mode.started = False
     mode.paused = False
+    if not CLINICAL_MODE:
+        try:
+            window.set_mouse_visible(True)
+        except Exception:
+            pass
     circles.update()
     field.crosshair_update()
     reset_input()
@@ -4117,6 +4020,18 @@ def end_session(cancelled=False):
         update_all_labels()
     else:
         update_all_labels(do_analysis = True)
+        if 'dashboard' in globals() and not CLINICAL_MODE:
+            detail = analysisLabel.label.text.strip()
+            if mode.manual:
+                last_pct = stats.history[-1][3] if stats.history else None
+                headline = 'Manual Session Complete'
+                if not detail and last_pct is not None:
+                    detail = f'Score: {int(last_pct)}%'
+                tone = 'neutral'
+            else:
+                headline = congratsLabel.label.text.strip() or _('Session #%i Complete') % mode.session_number
+                tone = getattr(congratsLabel, 'last_tone', 'neutral')
+            dashboard.set_session_banner(headline, detail, tone=tone)
         if cfg.PANHANDLE_FREQUENCY:
             statsfile_path = os.path.join(get_data_dir(), cfg.STATSFILE)
             statsfile = open(statsfile_path, 'r')
@@ -4430,6 +4345,7 @@ def set_user(newuser):
     global cfg
     global USER
     global CONFIGFILE
+    global circles
     USER = newuser
     if USER.lower() == 'default':
         CONFIGFILE = 'config.ini'
@@ -4437,18 +4353,42 @@ def set_user(newuser):
         CONFIGFILE = USER + '-config.ini'
     rewrite_configfile(CONFIGFILE, overwrite=False)
     cfg = parse_config(CONFIGFILE)
+    _apply_cfg_overrides(cfg)
     stats.initialize_session()
     stats.parse_statsfile()
+    mode.session_number = 0
+    mode.progress = 0
+    mode.manual = False if cfg.JAEGGI_MODE else bool(cfg.MANUAL)
     if len(stats.full_history) > 0 and not cfg.JAEGGI_MODE:
         mode.mode = stats.full_history[-1][1]
+    elif cfg.GAME_MODE in mode.modalities:
+        mode.mode = cfg.GAME_MODE
+    else:
+        mode.mode = 2
     stats.retrieve_progress()
-    # text labels also need to be remade; until that's done, this remains commented out
-    #if cfg.BLACK_BACKGROUND:
-    #    glClearColor(0, 0, 0, 1)
-    #else:
-    #    glClearColor(1, 1, 1, 1)
-    window.set_fullscreen(cfg.WINDOW_FULLSCREEN) # window size needs to be changed
+    if 'circles' in globals():
+        for c in getattr(circles, 'circle', ()):
+            try:
+                c.delete()
+            except Exception:
+                pass
+        circles = Circles()
+    cap = ('BW-Clinical ' if CLINICAL_MODE else 'Brain Workshop ') + VERSION
+    if USER.lower() != 'default':
+        cap += ' - ' + USER
+    try:
+        window.set_caption(cap)
+    except Exception:
+        pass
+    if 'apply_live_theme' in globals():
+        apply_live_theme(cfg.BLACK_BACKGROUND, save=False)
+    if window.fullscreen != cfg.WINDOW_FULLSCREEN:
+        window.set_fullscreen(cfg.WINDOW_FULLSCREEN) # window size needs to be changed
     update_all_labels()
+    if 'dashboard' in globals():
+        dashboard.clear_session_banner()
+        dashboard.set_notice('')
+        dashboard.mark_dirty()
     save_last_user('defaults.ini')
 
 
@@ -4468,8 +4408,25 @@ def get_users():
 #
 
 # this is where the keyboard keys are defined.
+def _dashboard_active():
+    return (
+        'dashboard' in globals()
+        and not CLINICAL_MODE
+        and not mode.started
+        and not mode.draw_graph
+        and not mode.saccadic
+    )
+
+@window.event
+def on_mouse_motion(x, y, dx, dy):
+    if _dashboard_active():
+        dashboard.on_mouse_motion(x, y)
+
 @window.event
 def on_mouse_press(x, y, button, modifiers):
+    if _dashboard_active():
+        dashboard.on_mouse_press(x, y, button)
+        return
     Flag = True
     if mode.started:
         if len(mode.modalities[mode.mode])==2:
@@ -4513,10 +4470,7 @@ def on_key_press(symbol, modifiers):
             OptionsScreen()
 
         elif symbol == key.G:
-#            sound_stop()
-            graph.parse_stats()
-            graph.graph = mode.mode
-            mode.draw_graph = True
+            open_progress_screen()
 
         elif symbol == key.U:
             UserScreen()
@@ -4530,8 +4484,8 @@ def on_key_press(symbol, modifiers):
         elif symbol == key.F:
             webbrowser.open_new_tab(WEB_FORUM)
 
-        elif symbol == key.O:
-            edit_config_ini()
+        elif symbol == key.O and not CLINICAL_MODE:
+            open_settings_screen()
 
     elif mode.draw_graph:
         if symbol == key.ESCAPE or symbol == key.G or symbol == key.X:
@@ -4553,10 +4507,9 @@ def on_key_press(symbol, modifiers):
     elif not mode.started:
 
         if symbol == key.ESCAPE or symbol == key.X:
-            if cfg.SKIP_TITLE_SCREEN:
-                window.on_close()
-            else:
-                mode.title_screen = True
+            if 'dashboard' in globals() and dashboard.close_popovers():
+                return pyglet.event.EVENT_HANDLED
+            window.on_close()
 
         elif symbol == key.SPACE:
             new_session()
@@ -4572,45 +4525,52 @@ def on_key_press(symbol, modifiers):
             saccadic.start()
 
         elif symbol == key.G:
-#            sound_stop()
-            graph.parse_stats()
-            graph.graph = mode.mode
-            mode.draw_graph = True
+            open_progress_screen()
 
         elif symbol == key.F1 and mode.manual:
             if mode.back > 1:
                 mode.back -= 1
+                mode.num_trials_total = mode.num_trials + mode.num_trials_factor * \
+                    mode.back ** mode.num_trials_exponent
                 gameModeLabel.flash()
                 spaceLabel.update()
                 sessionInfoLabel.update()
+                if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.F2 and mode.manual:
             mode.back += 1
+            mode.num_trials_total = mode.num_trials + mode.num_trials_factor * \
+                mode.back ** mode.num_trials_exponent
             gameModeLabel.flash()
             spaceLabel.update()
             sessionInfoLabel.update()
+            if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.F3 and mode.num_trials > 5 and mode.manual:
             mode.num_trials -= 5
             mode.num_trials_total = mode.num_trials + mode.num_trials_factor * \
                 mode.back ** mode.num_trials_exponent
             sessionInfoLabel.flash()
+            if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.F4 and mode.manual:
             mode.num_trials += 5
             mode.num_trials_total = mode.num_trials + mode.num_trials_factor * \
                 mode.back ** mode.num_trials_exponent
             sessionInfoLabel.flash()
+            if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.F5 and mode.manual:
             if mode.ticks_per_trial < TICKS_MAX:
                 mode.ticks_per_trial += 1
                 sessionInfoLabel.flash()
+                if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.F6 and mode.manual:
             if mode.ticks_per_trial > TICKS_MIN:
                 mode.ticks_per_trial -= 1
                 sessionInfoLabel.flash()
+                if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.C and (modifiers & key.MOD_CTRL):
             stats.clear()
@@ -4619,10 +4579,13 @@ def on_key_press(symbol, modifiers):
             todayLabel.update()
             mode.progress = 0
             circles.update()
+            if 'dashboard' in globals(): dashboard.mark_dirty()
 
         elif symbol == key.C:
             if cfg.JAEGGI_MODE:
                 jaeggiWarningLabel.show()
+                if 'dashboard' in globals():
+                    dashboard.set_notice('Disable Jaeggi Mode in Settings to change game mode.')
                 return
             GameSelect()
 
@@ -4632,12 +4595,16 @@ def on_key_press(symbol, modifiers):
         elif symbol == key.I:
             if cfg.JAEGGI_MODE:
                 jaeggiWarningLabel.show()
+                if 'dashboard' in globals():
+                    dashboard.set_notice('Disable Jaeggi Mode in Settings to select images.')
                 return
             ImageSelect()
 
         elif symbol == key.S:
             if cfg.JAEGGI_MODE:
                 jaeggiWarningLabel.show()
+                if 'dashboard' in globals():
+                    dashboard.set_notice('Disable Jaeggi Mode in Settings to select sounds.')
                 return
             SoundSelect()
 
@@ -4646,7 +4613,15 @@ def on_key_press(symbol, modifiers):
             if update_available:
                 window.on_close()
 
+        elif symbol == key.F:
+            webbrowser.open_new_tab(WEB_FORUM)
+
         elif symbol == key.M:
+            if cfg.JAEGGI_MODE:
+                jaeggiWarningLabel.show()
+                if 'dashboard' in globals():
+                    dashboard.set_notice('Disable Jaeggi Mode in Settings to enable manual mode.')
+                return
             toggle_manual_mode()
             update_all_labels()
             mode.progress = 0
@@ -4658,8 +4633,11 @@ def on_key_press(symbol, modifiers):
         elif symbol == key.D and not CLINICAL_MODE:
             webbrowser.open_new_tab(WEB_DONATE)
 
-        elif symbol == key.J and 'morse' in cfg.AUDIO1_SETS or 'morse' in cfg.AUDIO2_SETS:
+        elif symbol == key.J and ('morse' in cfg.AUDIO1_SETS or 'morse' in cfg.AUDIO2_SETS):
             webbrowser.open_new_tab(WEB_MORSE)
+
+        elif symbol == key.O:
+            open_settings_screen()
 
 
     # these are the keys during a running session.
@@ -4728,6 +4706,8 @@ def on_draw():
         graph.draw()
     elif mode.saccadic:
         saccadic.draw()
+    elif _dashboard_active():
+        dashboard.draw()
     elif mode.title_screen:
         brain_graphic.draw()
         titleMessageLabel.draw()
@@ -4885,7 +4865,308 @@ def scale_brain(dt):
         brain_graphic.position = (field.center_x - brain_graphic.width//2,
                            field.center_y - brain_graphic.height//2 + 40)
 
-scale_brain(scale_to_width(1))
+def apply_live_theme(dark, save=True):
+    import settings_ui
+    cfg.BLACK_BACKGROUND = bool(dark)
+    cfg_path = os.path.join(get_data_dir(), CONFIGFILE)
+    user_defaults = _user_default_config()
+    try:
+        _, raw_vals = settings_ui.load_raw_config(user_defaults, cfg_path)
+        if save:
+            raw_vals['BLACK_BACKGROUND'] = cfg.BLACK_BACKGROUND
+            settings_ui.save_config_file(user_defaults, cfg_path, raw_vals)
+        cfg.COLOR_TEXT = raw_vals['COLOR_TEXT_BLK'] if cfg.BLACK_BACKGROUND else raw_vals['COLOR_TEXT']
+    except Exception as e:
+        debug_msg(e)
+        cfg.COLOR_TEXT = cfg.COLOR_TEXT_BLK if cfg.BLACK_BACKGROUND else (0, 0, 0, 255)
+
+    if cfg.BLACK_BACKGROUND:
+        pyglet.gl.glClearColor(0, 0, 0, 1)
+        field.color = (64, 64, 64)
+    else:
+        pyglet.gl.glClearColor(1, 1, 1, 1)
+        field.color = (192, 192, 192)
+    if have_shapes:
+        if hasattr(field, 'v_lines'):
+            for ln in field.v_lines:
+                ln.color = field.color
+        if hasattr(field, 'v_crosshair'):
+            for ln in field.v_crosshair:
+                ln.color = field.color
+    for lbl_obj in (gameModeLabel, pausedLabel, trialsRemainingLabel, keysListLabel,
+                    sessionInfoLabel, thresholdLabel, analysisLabel, averageLabel,
+                    chartTitleLabel, arithmeticAnswerLabel):
+        lbl = getattr(lbl_obj, 'label', None)
+        if lbl is not None:
+            lbl.color = cfg.COLOR_TEXT
+    if hasattr(todayLabel, 'labelTitle'):
+        todayLabel.labelTitle.color = cfg.COLOR_TEXT
+    if 'dashboard' in globals():
+        dashboard.mark_dirty()
+
+
+def _build_dashboard_state():
+    # Format hero mode title cleanly (without redundant Manual/Jaeggi prefix shown in eyebrow)
+    base_title = mode.long_mode_names.get(mode.mode, str(mode.mode))
+    v_prefix = 'V. ' if cfg.VARIABLE_NBACK else ''
+    mode_title = f'{base_title} {v_prefix}{mode.back}-Back'
+
+    extra = mode.num_trials_factor * (mode.back ** mode.num_trials_exponent)
+    total = mode.num_trials + extra
+
+    # Recent sessions formatted identically to ChartLabel
+    recent = []
+    adv_th = get_threshold_advance()
+    flb_th = get_threshold_fallback()
+    for row in stats.history[-20:]:
+        sess_idx, m_id, m_back, pct, is_manual = row[0], row[1], row[2], row[3], row[4]
+        if is_manual:
+            tag = 'M'
+            status = 'normal'
+        else:
+            tag = f'#{sess_idx}' if sess_idx > -1 else ''
+            if pct >= adv_th:
+                status = 'advance'
+            elif pct < flb_th:
+                status = 'fallback'
+            else:
+                status = 'normal'
+        recent.append((tag, mode.short_name(mode=m_id, back=m_back), int(pct), status))
+
+    # Mode 20-session average
+    sess_for_mode = [s for s in stats.history if s[1] == mode.mode][-20:]
+    avg_val = (sum(s[2] for s in sess_for_mode) / float(len(sess_for_mode))) if sess_for_mode else 0.0
+    short_m = mode.short_mode_names.get(mode.mode, '')
+    avg_text = f'{short_m}NB average:  {avg_val:.2f}'
+
+    flags = mode.flags.get(mode.mode, {})
+    return {
+        'user': USER,
+        'version': VERSION,
+        'black_background': cfg.BLACK_BACKGROUND,
+        'jaeggi_mode': cfg.JAEGGI_MODE,
+        'manual': mode.manual,
+        'variable_nback': bool(cfg.VARIABLE_NBACK),
+        'crab': bool(flags.get('crab')),
+        'selfpaced': bool(flags.get('selfpaced')),
+        'mode_title': mode_title,
+        'back': mode.back,
+        'sec_per_trial': mode.ticks_per_trial * TICK_DURATION,
+        'num_trials': mode.num_trials,
+        'num_trials_extra': extra,
+        'num_trials_total': total,
+        'next_session_num': mode.session_number + 1,
+        'fallback_slots': max(0, cfg.THRESHOLD_FALLBACK_SESSIONS - 1),
+        'progress': mode.progress,
+        'time_today': stats.time_today,
+        'sessions_today': stats.sessions_today,
+        'time_24h': stats.time_thours,
+        'sessions_24h': stats.sessions_thours,
+        'average_text': avg_text,
+        'threshold_advance': adv_th,
+        'threshold_fallback': flb_th,
+        'recent_sessions': recent,
+        'has_morse': ('morse' in cfg.AUDIO1_SETS or 'morse' in cfg.AUDIO2_SETS),
+        'fullscreen': cfg.WINDOW_FULLSCREEN,
+        'update_available': update_available,
+    }
+
+
+def _dashboard_set_manual(enable_manual):
+    if bool(mode.manual) == bool(enable_manual):
+        return
+    toggle_manual_mode()
+    mode.progress = 0
+    circles.update()
+    update_all_labels()
+
+
+def _dashboard_adjust_nback(delta):
+    if not mode.manual:
+        return
+    new_back = max(1, mode.back + delta)
+    if new_back != mode.back:
+        mode.back = new_back
+        mode.num_trials_total = mode.num_trials + mode.num_trials_factor * (mode.back ** mode.num_trials_exponent)
+        update_all_labels()
+
+
+def _dashboard_adjust_trials(delta):
+    if not mode.manual:
+        return
+    new_trials = max(5, mode.num_trials + delta)
+    if new_trials != mode.num_trials:
+        mode.num_trials = new_trials
+        mode.num_trials_total = mode.num_trials + mode.num_trials_factor * (mode.back ** mode.num_trials_exponent)
+        update_all_labels()
+
+
+def _dashboard_adjust_ticks(delta):
+    if not mode.manual:
+        return
+    new_ticks = max(TICKS_MIN, min(TICKS_MAX, mode.ticks_per_trial + delta))
+    if new_ticks != mode.ticks_per_trial:
+        mode.ticks_per_trial = new_ticks
+        update_all_labels()
+
+
+def _dashboard_open_mode():
+    if cfg.JAEGGI_MODE:
+        dashboard.set_notice('Disable Jaeggi Mode in Settings to change game mode.')
+        return
+    dashboard.set_notice('')
+    GameSelect()
+
+
+def _dashboard_open_sounds():
+    if cfg.JAEGGI_MODE:
+        dashboard.set_notice('Disable Jaeggi Mode in Settings to select sounds.')
+        return
+    dashboard.set_notice('')
+    SoundSelect()
+
+
+def _dashboard_open_images():
+    if cfg.JAEGGI_MODE:
+        dashboard.set_notice('Disable Jaeggi Mode in Settings to select images.')
+        return
+    dashboard.set_notice('')
+    ImageSelect()
+
+
+def _dashboard_open_graph():
+    open_progress_screen()
+
+
+def _dashboard_clear_stats():
+    stats.clear()
+    chartLabel.update()
+    averageLabel.update()
+    todayLabel.update()
+    mode.progress = 0
+    circles.update()
+    dashboard.mark_dirty()
+
+
+import dashboard_ui
+dashboard = dashboard_ui.DashboardScreen(
+    window=window,
+    callbacks={
+        'start_session': new_session,
+        'open_mode': _dashboard_open_mode,
+        'open_sounds': _dashboard_open_sounds,
+        'open_images': _dashboard_open_images,
+        'open_graph': _dashboard_open_graph,
+        'open_user': UserScreen,
+        'open_settings': open_settings_screen,
+        'set_manual': _dashboard_set_manual,
+        'toggle_theme': lambda: apply_live_theme(not cfg.BLACK_BACKGROUND),
+        'adjust_nback': _dashboard_adjust_nback,
+        'adjust_trials': _dashboard_adjust_trials,
+        'adjust_ticks': _dashboard_adjust_ticks,
+        'open_help': lambda: webbrowser.open_new_tab(WEB_TUTORIAL),
+        'open_website': lambda: webbrowser.open_new_tab(WEB_SITE),
+        'open_forum': lambda: webbrowser.open_new_tab(WEB_FORUM),
+        'open_donate': lambda: webbrowser.open_new_tab(WEB_DONATE),
+        'open_morse': lambda: webbrowser.open_new_tab(WEB_MORSE),
+        'start_saccadic': lambda: saccadic.start() if cfg.WINDOW_FULLSCREEN else None,
+        'clear_stats': _dashboard_clear_stats,
+    },
+    state_provider=_build_dashboard_state,
+)
+
+_last_layout_size = (window.width, window.height)
+
+def rebuild_game_layout(width, height):
+    global _last_layout_size, batch, field, visuals, graph, circles, saccadic
+    global updateLabel, gameModeLabel, jaeggiWarningLabel, keysListLabel
+    global logoUpperLabel, logoLowerLabel, titleMessageLabel, titleKeysLabel
+    global pausedLabel, congratsLabel, sessionInfoLabel, thresholdLabel
+    global spaceLabel, analysisLabel, chartTitleLabel, chartLabel
+    global averageLabel, todayLabel, trialsRemainingLabel, arithmeticAnswerLabel
+    global input_labels
+
+    if width <= 0 or height <= 0:
+        return
+    if (width, height) == _last_layout_size:
+        return
+    _last_layout_size = (width, height)
+
+    # Preserve active visual state if resized mid-session
+    saved_vis = []
+    if 'visuals' in globals():
+        for v in visuals:
+            saved_vis.append((
+                getattr(v, 'image_set_index', None),
+                getattr(v, 'image_indices', None),
+                getattr(v, 'letters', None),
+                getattr(v, 'letters2', None),
+            ))
+    prev_congrats = congratsLabel.label.text if 'congratsLabel' in globals() else ''
+    prev_tone = getattr(congratsLabel, 'last_tone', 'neutral') if 'congratsLabel' in globals() else 'neutral'
+    prev_analysis = analysisLabel.label.text if 'analysisLabel' in globals() else ''
+    prev_graph_mode = graph.graph if 'graph' in globals() else mode.mode
+
+    batch = pyglet.graphics.Batch()
+    field = Field()
+    visuals = [Visual() for _ in range(4)]
+    for i, (img_set, img_idx, l1, l2) in enumerate(saved_vis[:4]):
+        if img_set is not None:
+            try:
+                visuals[i].load_set(img_set)
+                if img_idx is not None:
+                    visuals[i].choose_indicated_images(img_idx)
+            except Exception:
+                pass
+        if l1 is not None:
+            visuals[i].letters = l1
+        if l2 is not None:
+            visuals[i].letters2 = l2
+
+    graph = Graph()
+    graph.graph = prev_graph_mode
+    if mode.draw_graph:
+        graph.parse_stats()
+    circles = Circles()
+    saccadic = Saccadic()
+
+    updateLabel = UpdateLabel()
+    gameModeLabel = GameModeLabel()
+    jaeggiWarningLabel = JaeggiWarningLabel()
+    keysListLabel = KeysListLabel()
+    logoUpperLabel = LogoUpperLabel()
+    logoLowerLabel = LogoLowerLabel()
+    titleMessageLabel = TitleMessageLabel()
+    titleKeysLabel = TitleKeysLabel()
+    pausedLabel = PausedLabel()
+    congratsLabel = CongratsLabel()
+    congratsLabel.label.text = prev_congrats
+    congratsLabel.last_tone = prev_tone
+    sessionInfoLabel = SessionInfoLabel()
+    thresholdLabel = ThresholdLabel()
+    spaceLabel = SpaceLabel()
+    analysisLabel = AnalysisLabel()
+    analysisLabel.label.text = prev_analysis
+    chartTitleLabel = ChartTitleLabel()
+    chartLabel = ChartLabel()
+    averageLabel = AverageLabel()
+    todayLabel = TodayLabel()
+    trialsRemainingLabel = TrialsRemainingLabel()
+    arithmeticAnswerLabel = ArithmeticAnswerLabel()
+
+    if mode.started:
+        for lbl in input_labels:
+            try:
+                lbl.delete()
+            except Exception:
+                pass
+        input_labels = generate_input_labels()
+        update_input_labels()
+
+    if 'dashboard' in globals():
+        dashboard.mark_dirty()
+
+
 # If we had messages queued during loading (like from moving our data files), display them now
 messagequeue.reverse()
 for msg in messagequeue:
@@ -4895,6 +5176,14 @@ for msg in messagequeue:
 if __name__ == '__main__':
 
     pyglet.app.run()
+
+    if RESTART_REQUESTED:
+        import subprocess
+        if main_is_frozen():
+            restart_cmd = [sys.executable] + sys.argv[1:]
+        else:
+            restart_cmd = [sys.executable, os.path.abspath(sys.argv[0])] + sys.argv[1:]
+        subprocess.Popen(restart_cmd, cwd=os.getcwd())
 
 # nothing below the line "pyglet.app.run()" will be executed until the
 # window is closed or ESC is pressed.
