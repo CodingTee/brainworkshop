@@ -1,4 +1,4 @@
-name: Experimental Build & Release
+name: Build & Release
 
 on:
   workflow_dispatch:
@@ -10,53 +10,77 @@ permissions:
   contents: write
 
 jobs:
-  win:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win-x64
+            shell: pwsh
+          - os: macos-15
+            platform: macos-arm64
+            shell: bash -el {0}
+          - os: macos-15-intel
+            platform: macos-x64
+            shell: bash -el {0}
+          - os: ubuntu-22.04
+            platform: linux-x64
+            shell: bash -el {0}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare version
+        shell: bash
+        run: |
+          BW_VERSION=$(python -c "import re; print(re.search(r\"^VERSION = '([^']+)'\", open('brainworkshop.py', encoding='utf-8').read(), re.M).group(1))")
+          echo "BW_VERSION=$BW_VERSION" >> "$GITHUB_ENV"
+          echo "BW_PLATFORM=${{ matrix.platform }}" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/v}"
+            if [[ "$TAG" != "$BW_VERSION" ]]; then
+              echo "Tag v$TAG does not match source VERSION $BW_VERSION" >&2
+              exit 1
+            fi
+          fi
+
       - uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
           activate-environment: bw-build
           python-version: '3.12'
+
       - name: Install
-        shell: pwsh
+        shell: ${{ matrix.shell }}
         run: |
-          conda install -y -c conda-forge pyglet cx_freeze ffmpeg
+          conda install -y -c conda-forge pyglet cx_freeze "ffmpeg=8.*"
           conda list
           python -c "import cx_Freeze, pyglet; print('cx_Freeze:', cx_Freeze.__version__, 'pyglet:', pyglet.__version__)"
+
       - name: Build
-        shell: pwsh
+        shell: ${{ matrix.shell }}
         run: |
-          .\tools\freeze.bat
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "dist\brainworkshop.exe")) {
-            Write-Error "Build failed: dist\brainworkshop.exe was not generated."
-            exit 1
-          }
-          $condaBin = Join-Path $env:CONDA_PREFIX "Library\bin"
-          Write-Host "Copying runtime DLLs and ffmpeg from: $condaBin"
-          if (-not (Test-Path $condaBin)) {
-            Write-Error "Conda bin directory not found: $condaBin"
-            exit 1
-          }
-          Copy-Item -Path (Join-Path $condaBin "*.dll") -Destination "dist" -Force -ErrorAction SilentlyContinue
-          $ffmpegPath = Join-Path $condaBin "ffmpeg.exe"
-          if (Test-Path $ffmpegPath) {
-            Copy-Item -Path $ffmpegPath -Destination "dist" -Force
-          } else {
-            Write-Warning "ffmpeg.exe not found in $condaBin"
-          }
-          7z a brainworkshop.zip dist\*
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload Experimental Artifact
+          python tools/build_exe.py build_exe
+          python tools/collect_av_libs.py dist
+          python -c "import shutil, os; shutil.make_archive('brainworkshop-' + os.environ['BW_VERSION'] + '-' + os.environ['BW_PLATFORM'], 'zip', 'dist')"
+
+      - name: Verify artifact
+        shell: bash
+        run: |
+          ARCHIVE="brainworkshop-${BW_VERSION}-${BW_PLATFORM}.zip"
+          test -f "$ARCHIVE" || { echo "Missing $ARCHIVE" >&2; exit 1; }
+          python -c "import zipfile, sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(len(z.namelist()), 'entries verified')" "$ARCHIVE"
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: brainworkshop-win-x64
-          path: brainworkshop.zip
+          name: brainworkshop-${{ matrix.platform }}
+          path: brainworkshop-*.zip
           retention-days: 14
+
       - name: Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: brainworkshop.zip
+          files: brainworkshop-*.zip

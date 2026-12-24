@@ -37,12 +37,22 @@ build_exe_options = {
         "ui.settings",
         "ui.graph",
     ],
+    "excludes": [
+        "numpy",
+        "PIL",
+        "tkinter",
+        "_tkinter",
+        "sqlite3",
+        "test",
+        "unittest",
+        "pydoc_data",
+    ],
     "include_files": [(os.path.join(ROOT_DIR, "res"), "res")],
 }
 
 setup(
     name="Brain Workshop",
-    version="5.0",
+    version="5.1.0",
     description="Dual N-Back mental exercise",
     options={"build_exe": build_exe_options},
     executables=[

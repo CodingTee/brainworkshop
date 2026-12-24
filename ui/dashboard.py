@@ -134,7 +134,7 @@ class DashboardScreen:
         # Brand left
         brand_x = sc(28)
         ui.label('Brain Workshop', brand_x, top_y + top_h / 2, size=12.5, bold=True, color=P['text'])
-        ver_str = f"v{st.get('version', '5.0')}"
+        ver_str = f"v{st.get('version', '5.1.0')}"
         ui.label(ver_str, brand_x + sc(132), top_y + top_h / 2 - 1, size=9, color=P['text_muted'])
 
         if st.get('update_available'):
