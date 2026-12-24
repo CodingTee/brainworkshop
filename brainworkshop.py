@@ -1467,68 +1467,60 @@ def persist_config_updates(updates):
     except Exception as e:
         debug_msg(e)
 
-def _on_game_mode_applied():
+def _on_training_setup_applied():
     if not mode.manual:
         mode.enforce_standard_mode()
         stats.retrieve_progress()
+    cfg.DEFAULT_CHANCE_OF_INTERFERENCE = float(cfg.CHANCE_OF_INTERFERENCE)
     persist_config_updates({
         'GAME_MODE': int(mode.mode),
         'VARIABLE_NBACK': int(bool(cfg.VARIABLE_NBACK)),
         'MULTI_MODE': str(cfg.MULTI_MODE),
         'DEFAULT_CHANCE_OF_INTERFERENCE': float(cfg.CHANCE_OF_INTERFERENCE),
-    })
-    cfg.DEFAULT_CHANCE_OF_INTERFERENCE = float(cfg.CHANCE_OF_INTERFERENCE)
-    update_all_labels()
-    circles.update()
-
-def _on_images_applied():
-    persist_config_updates({
+        'OLD_STYLE_SQUARES': bool(cfg.OLD_STYLE_SQUARES),
+        'GRIDLINES': bool(cfg.GRIDLINES),
+        'CROSSHAIRS': bool(cfg.CROSSHAIRS),
+        'ANIMATE_SQUARES': bool(cfg.ANIMATE_SQUARES),
+        'SHOW_FEEDBACK': bool(cfg.SHOW_FEEDBACK),
         'IMAGE_SETS': list(cfg.IMAGE_SETS),
-    })
-    update_all_labels()
-
-def _on_sounds_applied():
-    persist_config_updates({
+        'SFX_VOLUME': float(cfg.SFX_VOLUME),
+        'MUSIC_VOLUME': float(cfg.MUSIC_VOLUME),
+        'USE_MUSIC': bool(cfg.USE_MUSIC),
+        'USE_APPLAUSE': bool(cfg.USE_APPLAUSE),
         'AUDIO1_SETS': list(cfg.AUDIO1_SETS),
         'AUDIO2_SETS': list(cfg.AUDIO2_SETS),
         'CHANNEL_AUDIO1': str(cfg.CHANNEL_AUDIO1),
         'CHANNEL_AUDIO2': str(cfg.CHANNEL_AUDIO2),
     })
+    if 'field' in globals() and 'rebuild_game_layout' in globals():
+        rebuild_game_layout(window.width, window.height, force=True)
     update_all_labels()
+    circles.update()
+
+def open_training_setup(initial_tab='mode'):
+    from ui import menus as menus_ui
+    return menus_ui.TrainingSetupDialog(
+        window=window,
+        mode_obj=mode,
+        cfg_obj=cfg,
+        resourcepaths=resourcepaths,
+        sounds_dict=sounds,
+        on_apply_callback=_on_training_setup_applied,
+        initial_tab=initial_tab,
+        dark=cfg.BLACK_BACKGROUND,
+    )
 
 class GameSelect:
     def __new__(cls):
-        from ui import menus as menus_ui
-        return menus_ui.GameModeDialog(
-            window=window,
-            mode_obj=mode,
-            cfg_obj=cfg,
-            on_apply_callback=_on_game_mode_applied,
-            dark=cfg.BLACK_BACKGROUND,
-        )
+        return open_training_setup('mode')
 
 class ImageSelect:
     def __new__(cls):
-        from ui import menus as menus_ui
-        return menus_ui.ImageSelectDialog(
-            window=window,
-            resourcepaths=resourcepaths,
-            cfg_obj=cfg,
-            on_apply_callback=_on_images_applied,
-            dark=cfg.BLACK_BACKGROUND,
-        )
+        return open_training_setup('visual')
 
 class SoundSelect:
     def __new__(cls):
-        from ui import menus as menus_ui
-        return menus_ui.SoundSelectDialog(
-            window=window,
-            resourcepaths=resourcepaths,
-            sounds_dict=sounds,
-            cfg_obj=cfg,
-            on_apply_callback=_on_sounds_applied,
-            dark=cfg.BLACK_BACKGROUND,
-        )
+        return open_training_setup('audio')
 
 # this class controls the field.
 # the field is the grid on which the squares appear
@@ -1676,12 +1668,9 @@ class Visual:
                 cr = self.size // 5
 
                 if cfg.OLD_STYLE_SHARP_CORNERS:
-                    self.square = batch.add(4, pyglet.gl.GL_POLYGON, None, ('v2i', (
-                        lx, by,
-                        rx, by,
-                        rx, ty,
-                        lx, ty,)),
-                        ('c4B', self.color * 4))
+                    self.square = pyglet.shapes.Rectangle(
+                        lx, by, max(1, rx - lx), max(1, ty - by),
+                        color=self.color, batch=batch)
                 else:
                     #rounded corners: bottom-left, bottom-right, top-right, top-left
                     x = ([lx + int(cr*(1-math.cos(math.radians(i)))) for i in range(0, 91, 10)] +
@@ -1689,13 +1678,12 @@ class Visual:
                          [rx - int(cr*(1-math.sin(math.radians(i)))) for i in range(90, -1, -10)] +
                          [lx + int(cr*(1-math.cos(math.radians(i)))) for i in range(90, -1, -10)])
 
-                    y = ([by + int(cr*(1-math.sin(math.radians(i)))) for i in range(0, 91, 10) + range(90, -1, -10)] +
-                         [ty - int(cr*(1-math.sin(math.radians(i)))) for i in range(0, 91, 10) + range(90, -1, -10)])
-                    xy = []
-                    for a,b in zip(x,y): xy.extend((a, b))
+                    angles_y = list(range(0, 91, 10)) + list(range(90, -1, -10))
+                    y = ([by + int(cr*(1-math.sin(math.radians(i)))) for i in angles_y] +
+                         [ty - int(cr*(1-math.sin(math.radians(i)))) for i in angles_y])
 
-                    self.square = batch.add(40, pyglet.gl.GL_POLYGON, None,
-                                            ('v2i', xy), ('c4B', self.color * 40))
+                    self.square = pyglet.shapes.Polygon(
+                        *zip(x, y), color=self.color, batch=batch)
 
             else:
                 # use sprite squares
@@ -2136,7 +2124,7 @@ class FeedbackLabel:
                 self.label.color = cfg.COLOR_LABEL_OOPS
             elif result == 'incorrect':
                 self.label.color = cfg.COLOR_LABEL_INCORRECT
-        elif cfg.SHOW_FEEDBACK and (not mode.inputs['audiovis']) and mode.show_missed:
+        elif cfg.SHOW_FEEDBACK and (not mode.inputs[self.modality]) and mode.show_missed:
             result = check_match(self.modality, check_missed=True)
             if result == 'missed':
                 self.label.color = cfg.COLOR_LABEL_OOPS
@@ -2189,10 +2177,10 @@ class ArithmeticAnswerLabel:
 
         if cfg.SHOW_FEEDBACK and mode.show_missed:
             result = check_match('arithmetic')
-            if result == _('correct'):
+            if result == 'correct':
                 self.label.color = cfg.COLOR_LABEL_CORRECT
                 self.label.weight='bold'
-            if result == _('incorrect'):
+            if result == 'incorrect':
                 self.label.color = cfg.COLOR_LABEL_INCORRECT
                 self.label.weight='bold'
         else:
@@ -3194,6 +3182,8 @@ def reset_input():
 ##    mode.bt_sequence = seq.values()
 
 def compute_bt_sequence():
+    # Jaeggi target (6 + 6 - 2 matches) needs at least 10 matchable trials
+    mode.num_trials_total = max(mode.num_trials_total, mode.back + 10)
     bt_sequence = [[], []]
     for x in range(0, mode.num_trials_total):
         bt_sequence[0].append(0)
@@ -3541,6 +3531,11 @@ def _dashboard_active():
 def on_mouse_motion(x, y, dx, dy):
     if _dashboard_active():
         dashboard.on_mouse_motion(x, y)
+
+@window.event
+def on_mouse_leave(x, y):
+    if _dashboard_active():
+        dashboard.clear_hover()
 
 @window.event
 def on_mouse_press(x, y, button, modifiers):
@@ -3945,6 +3940,38 @@ def _build_dashboard_state():
     short_m = mode.short_mode_names.get(mode.mode, '')
     avg_text = f'{short_m}NB average:  {avg_val:.2f}'
 
+    # Sensory & Keys one-line summary for Dashboard pill
+    mods = mode.modalities.get(mode.mode, [])
+    sensory_parts = []
+    if 'image' in mods:
+        n_img = len(cfg.IMAGE_SETS)
+        sensory_parts.append(f'Images: {n_img} pack{"s" if n_img != 1 else ""}')
+    elif any(m in mods for m in ('position1', 'color', 'visvis', 'visaudio', 'vis1')):
+        sensory_parts.append('Flat Squares' if cfg.OLD_STYLE_SQUARES else 'Shaded Squares')
+    if 'audio' in mods:
+        a1 = ', '.join(s.title() for s in cfg.AUDIO1_SETS[:2])
+        if len(cfg.AUDIO1_SETS) > 2:
+            a1 += f' +{len(cfg.AUDIO1_SETS) - 2}'
+        sensory_parts.append(f'Audio: {a1 or "Default"}')
+    if 'audio2' in mods:
+        a2 = ', '.join(s.title() for s in cfg.AUDIO2_SETS[:1])
+        if len(cfg.AUDIO2_SETS) > 1:
+            a2 += f' +{len(cfg.AUDIO2_SETS) - 1}'
+        sensory_parts.append(f'Audio 2: {a2 or "Default"}')
+    if 'arithmetic' in mods:
+        sensory_parts.append('Mental Math (0-9)')
+    key_tags = []
+    for m in mods:
+        kname = 'KEY_%s' % m.upper()
+        if kname in cfg:
+            ks = key.symbol_string(cfg[kname])
+            if ks == 'SEMICOLON':
+                ks = ';'
+            key_tags.append(ks)
+    if key_tags:
+        sensory_parts.append('Keys: ' + ' / '.join(key_tags[:4]) + (' ...' if len(key_tags) > 4 else ''))
+    sensory_summary = '  ·  '.join(sensory_parts)
+
     flags = mode.flags.get(mode.mode, {})
     return {
         'user': USER,
@@ -3956,6 +3983,8 @@ def _build_dashboard_state():
         'crab': bool(flags.get('crab')),
         'selfpaced': bool(flags.get('selfpaced')),
         'mode_title': mode_title,
+        'sensory_summary': sensory_summary,
+        'lure_chance': float(cfg.CHANCE_OF_INTERFERENCE),
         'back': mode.back,
         'sec_per_trial': mode.ticks_per_trial * TICK_DURATION,
         'num_trials': mode.num_trials,
@@ -4040,6 +4069,16 @@ def _dashboard_open_images():
     ImageSelect()
 
 
+def _dashboard_open_sensory():
+    if cfg.JAEGGI_MODE:
+        dashboard.set_notice('Disable Jaeggi Mode in Settings to customize Visual & Audio.')
+        return
+    dashboard.set_notice('')
+    mods = mode.modalities.get(mode.mode, [])
+    has_visual = any(m in mods for m in ('position1', 'color', 'image', 'visvis', 'visaudio', 'vis1'))
+    open_training_setup('visual' if has_visual else 'audio')
+
+
 def _dashboard_open_graph():
     open_progress_screen()
 
@@ -4060,6 +4099,7 @@ dashboard = dashboard_ui.DashboardScreen(
     callbacks={
         'start_session': new_session,
         'open_mode': _dashboard_open_mode,
+        'open_sensory': _dashboard_open_sensory,
         'open_sounds': _dashboard_open_sounds,
         'open_images': _dashboard_open_images,
         'open_graph': _dashboard_open_graph,
@@ -4083,7 +4123,7 @@ dashboard = dashboard_ui.DashboardScreen(
 
 _last_layout_size = (window.width, window.height)
 
-def rebuild_game_layout(width, height):
+def rebuild_game_layout(width, height, force=False):
     global _last_layout_size, batch, field, visuals, circles, saccadic
     global updateLabel, gameModeLabel, jaeggiWarningLabel, keysListLabel
     global pausedLabel, congratsLabel, sessionInfoLabel, thresholdLabel
@@ -4093,13 +4133,13 @@ def rebuild_game_layout(width, height):
 
     if width <= 0 or height <= 0:
         return
-    if (width, height) == _last_layout_size:
+    if (not force) and (width, height) == _last_layout_size:
         return
     _last_layout_size = (width, height)
 
     # Preserve active visual state if resized mid-session
     saved_vis = []
-    if 'visuals' in globals():
+    if mode.started and 'visuals' in globals():
         for v in visuals:
             saved_vis.append((
                 getattr(v, 'image_set_index', None),

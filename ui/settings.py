@@ -106,12 +106,50 @@ QUICK_KEYS = [
     'NUM_TRIALS',
     'THRESHOLD_ADVANCE',
     'THRESHOLD_FALLBACK',
+    'DEFAULT_CHANCE_OF_INTERFERENCE',
     'USE_MUSIC',
     'MUSIC_VOLUME',
     'SFX_VOLUME',
     'KEY_POSITION1',
     'KEY_AUDIO',
 ]
+
+RULES_SCORING_KEYS = [
+    'GAME_MODE',
+    'MANUAL',
+    'VARIABLE_NBACK',
+    'RESET_LEVEL',
+    'TICKS_DEFAULT',
+    'NUM_TRIALS',
+    'THRESHOLD_ADVANCE',
+    'THRESHOLD_FALLBACK',
+    'THRESHOLD_FALLBACK_SESSIONS',
+    'CHANCE_OF_GUARANTEED_MATCH',
+    'DEFAULT_CHANCE_OF_INTERFERENCE',
+    'JAEGGI_MODE',
+]
+
+CONTROLS_AUDIO_KEYS = [
+    'ENABLE_MOUSE',
+    'KEY_POSITION1',
+    'KEY_AUDIO',
+    'KEY_COLOR',
+    'KEY_IMAGE',
+    'KEY_AUDIO2',
+    'KEY_ADVANCE',
+    'USE_SESSION_FEEDBACK',
+    'USE_MUSIC',
+    'USE_MUSIC_MANUAL',
+    'USE_APPLAUSE',
+    'MUSIC_VOLUME',
+    'SFX_VOLUME',
+]
+
+CURATED_TAB_KEYS = {
+    'Quick': QUICK_KEYS,
+    'Rules & Scoring': RULES_SCORING_KEYS,
+    'Controls & Audio': CONTROLS_AUDIO_KEYS,
+}
 
 CATEGORIES = [
     'Display',
@@ -124,7 +162,9 @@ CATEGORIES = [
     'Arithmetic & Misc',
 ]
 
-SIDEBAR_TABS = ['Quick'] + CATEGORIES
+ESSENTIAL_TABS = ['Quick', 'Display', 'Rules & Scoring', 'Controls & Audio']
+ADVANCED_TABS = [c for c in CATEGORIES if c != 'Display']
+SIDEBAR_TABS = ESSENTIAL_TABS + ADVANCED_TABS
 
 
 class SettingSpec:
@@ -695,12 +735,13 @@ class SettingsScreen:
 
         # Navigation state
         self.active_category = 'Quick'
+        self.advanced_open = False
         self.search_text = ''
         self.search_focused = False
         self.selected_idx = 0
         self.scroll_offset = 0
         self.hover_row = -1
-        self.hover_cat = -1
+        self.hover_cat = None
         self.hover_btn = None
         self.status_msg = ''
         self.status_is_error = False
@@ -759,6 +800,7 @@ class SettingsScreen:
             self.on_mouse_press,
             self.on_mouse_release,
             self.on_mouse_motion,
+            self.on_mouse_leave,
             self.on_mouse_drag,
             self.on_mouse_scroll,
         )
@@ -799,6 +841,9 @@ class SettingsScreen:
 
     # --- Filtering & dirty helpers ---
 
+    def _visible_tabs(self):
+        return list(ESSENTIAL_TABS) + (list(ADVANCED_TABS) if self.advanced_open else [])
+
     def _filtered_specs(self):
         q = self.search_text.strip().lower()
         if q:
@@ -807,8 +852,8 @@ class SettingsScreen:
                 if q in s.key.lower() or q in s.label.lower() or q in s.desc.lower()
                 or q in s.category.lower()
             ]
-        if self.active_category == 'Quick':
-            return [SPEC_BY_KEY[k] for k in QUICK_KEYS if k in SPEC_BY_KEY]
+        if self.active_category in CURATED_TAB_KEYS:
+            return [SPEC_BY_KEY[k] for k in CURATED_TAB_KEYS[self.active_category] if k in SPEC_BY_KEY]
         return [s for s in SETTING_SPECS if s.category == self.active_category]
 
     def _is_modified(self, key_name):
@@ -821,13 +866,16 @@ class SettingsScreen:
         return sum(1 for s in SETTING_SPECS if self._is_modified(s.key))
 
     def _category_modified(self, cat):
-        if cat == 'Quick':
-            return any(self._is_modified(k) for k in QUICK_KEYS)
+        if cat in CURATED_TAB_KEYS:
+            return any(self._is_modified(k) for k in CURATED_TAB_KEYS[cat])
         return any(self._is_modified(s.key) for s in SETTING_SPECS if s.category == cat)
 
+    def _advanced_modified(self):
+        return any(self._category_modified(c) for c in ADVANCED_TABS)
+
     def _category_count(self, cat):
-        if cat == 'Quick':
-            return len(QUICK_KEYS)
+        if cat in CURATED_TAB_KEYS:
+            return len(CURATED_TAB_KEYS[cat])
         return sum(1 for s in SETTING_SPECS if s.category == cat)
 
     def _ui_scale(self):
@@ -867,7 +915,7 @@ class SettingsScreen:
         header_h = int(round(56 * s))
         footer_h = int(round(54 * s))
         info_h = int(round(46 * s))
-        sidebar_w = min(int(round(270 * s)), max(int(round(190 * s)), int(w * 0.22)))
+        sidebar_w = min(int(round(270 * s)), max(int(round(198 * s)), int(w * 0.22)))
         body_y = footer_h + info_h
         body_h = max(120, h - header_h - body_y)
         sb_w = int(round(14 * s))
@@ -886,13 +934,17 @@ class SettingsScreen:
     # --- Drawing helpers ---
 
     def _rect(self, x, y, w, h, color, group):
-        r = shapes.Rectangle(x, y, max(1, w), max(1, h), color=color, batch=self.batch, group=group)
+        r = shapes.Rectangle(
+            int(round(x)), int(round(y)), max(1, int(round(w))), max(1, int(round(h))),
+            color=color, batch=self.batch, group=group,
+        )
         self._objects.append(r)
         return r
 
     def _brect(self, x, y, w, h, color, border_color, group, border=1):
         r = shapes.BorderedRectangle(
-            x, y, max(1, w), max(1, h), border=border,
+            int(round(x)), int(round(y)), max(1, int(round(w))), max(1, int(round(h))),
+            border=int(round(border)),
             color=color, border_color=border_color, batch=self.batch, group=group,
         )
         self._objects.append(r)
@@ -907,8 +959,8 @@ class SettingsScreen:
             font_size=fsize,
             weight='bold' if bold else 'normal',
             color=color or self.pal['text'],
-            x=x, y=y,
-            width=width,
+            x=int(round(x)), y=int(round(y)),
+            width=int(round(width)) if width is not None else None,
             multiline=multiline,
             align=align,
             anchor_x=anchor_x,
@@ -974,28 +1026,32 @@ class SettingsScreen:
             self._label('x', cx_rect[0] + cw_btn / 2, cx_rect[1] + cx_rect[3] / 2, size=10, anchor_x='center')
             self._add_hit(cx_rect, 'clear_search')
 
-        # Left Sidebar (Quick essentials + divider + 8 full categories)
+        # Left Sidebar (2-tier: Essentials + collapsible Advanced All 108)
         sbx, sby, sbw, sbh = L['sidebar']
         self._rect(sbx, sby, sbw, sbh, P['sidebar'], self.g_panel)
         self._rect(sbx + sbw, sby, 1, sbh, P['border'], self.g_ctrl)
 
-        tab_h = int(round(34 * s))
         searching = bool(self.search_text.strip())
-        cur_y = sby + sbh - int(round(10 * s))
-        for idx, cat in enumerate(SIDEBAR_TABS):
-            if idx == 1:
-                cur_y -= int(round(8 * s))
-                self._rect(sbx + 12, cur_y, sbw - 24, 1, P['border'], self.g_ctrl)
-                cur_y -= int(round(14 * s))
-                self._label('ALL CATEGORIES', sbx + 14, cur_y, size=7.5, bold=True, color=P['text_muted'])
-                cur_y -= int(round(8 * s))
+        if self.advanced_open:
+            tab_h = min(int(round(30 * s)), max(22, int((sbh - int(round(44 * s))) // 12) - 2))
+            tab_gap = 2
+        else:
+            tab_h = int(round(34 * s))
+            tab_gap = int(round(3 * s))
+
+        cur_y = sby + sbh - int(round(12 * s))
+        self._label('ESSENTIALS', sbx + 14, cur_y, size=7.5, bold=True, color=P['text_muted'])
+        cur_y -= int(round(10 * s))
+
+        def _draw_tab(cat_name, indent=0):
+            nonlocal cur_y
             ty = cur_y - tab_h
-            cur_y = ty - int(round(3 * s))
+            cur_y = ty - tab_gap
             if ty < sby + 4:
-                break
-            trect = (sbx + 8, ty, sbw - 16, tab_h)
-            is_active = (not searching) and (cat == self.active_category)
-            is_hover = (self.hover_cat == idx)
+                return False
+            trect = (sbx + 8 + indent, ty, sbw - 16 - indent, tab_h)
+            is_active = (not searching) and (cat_name == self.active_category)
+            is_hover = (self.hover_cat == cat_name)
             if is_active:
                 self._rect(*trect, P['accent'], self.g_row)
                 txt_col = P['accent_text']
@@ -1007,20 +1063,48 @@ class SettingsScreen:
             else:
                 txt_col = P['text']
                 cnt_col = P['text_muted']
-            disp_name = 'Quick Settings' if cat == 'Quick' else cat
-            self._label(disp_name, trect[0] + 12, trect[1] + tab_h / 2, size=9.8,
-                        bold=(is_active or cat == 'Quick'), color=txt_col)
-            cnt_str = str(self._category_count(cat))
-            self._label(cnt_str, trect[0] + trect[2] - 10, trect[1] + tab_h / 2, size=8.8,
+            disp_name = 'Quick Settings' if cat_name == 'Quick' else cat_name
+            fsize = 9.3 if self.advanced_open else 9.8
+            self._label(disp_name, trect[0] + 10, trect[1] + tab_h / 2, size=fsize,
+                        bold=(is_active or cat_name == 'Quick'), color=txt_col)
+            cnt_str = str(self._category_count(cat_name))
+            self._label(cnt_str, trect[0] + trect[2] - 8, trect[1] + tab_h / 2, size=8.5,
                         anchor_x='right', color=cnt_col)
-            if self._category_modified(cat):
+            if self._category_modified(cat_name):
                 dot_col = P['accent_text'] if is_active else P['warn']
-                self._rect(trect[0] + 3, trect[1] + tab_h / 2 - 3, 5, 6, dot_col, self.g_ctrl)
-            self._add_hit(trect, 'category', cat)
+                self._rect(trect[0] + 3, trect[1] + tab_h / 2 - 3, 4, 6, dot_col, self.g_ctrl)
+            self._add_hit(trect, 'category', cat_name)
+            return True
+
+        for cat in ESSENTIAL_TABS:
+            _draw_tab(cat)
+
+        # Divider + collapsible Advanced toggle header
+        cur_y -= int(round(5 * s))
+        self._rect(sbx + 12, cur_y, sbw - 24, 1, P['border'], self.g_ctrl)
+        cur_y -= int(round(5 * s))
+
+        adv_h = max(tab_h, int(round(28 * s)))
+        adv_y = cur_y - adv_h
+        cur_y = adv_y - tab_gap
+        adv_rect = (sbx + 8, adv_y, sbw - 16, adv_h)
+        adv_hov = (self.hover_cat == '__toggle_advanced__')
+        if adv_hov:
+            self._rect(*adv_rect, P['row_hover'], self.g_row)
+        arrow = 'v' if self.advanced_open else '>'
+        self._label(f'{arrow} Advanced (All {len(SETTING_SPECS)})', adv_rect[0] + 8, adv_rect[1] + adv_h / 2,
+                    size=8.8, bold=True, color=P['text'] if self.advanced_open else P['text_muted'])
+        if (not self.advanced_open) and self._advanced_modified():
+            self._rect(adv_rect[0] + adv_rect[2] - 10, adv_rect[1] + adv_h / 2 - 3, 5, 6, P['warn'], self.g_ctrl)
+        self._add_hit(adv_rect, 'toggle_advanced')
+
+        if self.advanced_open:
+            for cat in ADVANCED_TABS:
+                _draw_tab(cat, indent=6)
 
         # Sidebar bottom keyboard hint
         if cur_y > sby + int(round(68 * s)):
-            hint_lines = 'Tab: Category\nUp/Dn: Select\nL/R: Adjust\n/: Search'
+            hint_lines = 'Tab: Category\nUp/Dn: Select\nL/R: Adjust\n/: Search all 108'
             self._label(hint_lines, sbx + 14, sby + 12, size=8.5,
                         color=P['text_muted'], anchor_y='bottom', multiline=True, width=sbw - 24)
 
@@ -1785,8 +1869,9 @@ class SettingsScreen:
             self._dirty = True
         elif symbol == key.TAB:
             step = -1 if (modifiers & key.MOD_SHIFT) else 1
-            idx = SIDEBAR_TABS.index(self.active_category) if self.active_category in SIDEBAR_TABS else 0
-            self.active_category = SIDEBAR_TABS[(idx + step) % len(SIDEBAR_TABS)]
+            tabs = self._visible_tabs()
+            idx = tabs.index(self.active_category) if self.active_category in tabs else 0
+            self.active_category = tabs[(idx + step) % len(tabs)]
             self.search_text = ''
             self.selected_idx = 0
             self.scroll_offset = 0
@@ -1894,16 +1979,19 @@ class SettingsScreen:
 
     def on_mouse_motion(self, x, y, dx, dy):
         new_hov_row = -1
-        new_hov_cat = -1
+        new_hov_cat = None
         new_hov_btn = None
         if not self.modal:
-            for rect, kind, payload in self._hitboxes:
+            for rect, kind, payload in reversed(self._hitboxes):
                 if _pt_in(x, y, rect):
                     if kind == 'row':
                         new_hov_row = payload
                         break
                     elif kind == 'category':
-                        new_hov_cat = SIDEBAR_TABS.index(payload) if payload in SIDEBAR_TABS else -1
+                        new_hov_cat = payload
+                        break
+                    elif kind == 'toggle_advanced':
+                        new_hov_cat = '__toggle_advanced__'
                         break
                     elif kind == 'button':
                         new_hov_btn = payload
@@ -1922,6 +2010,14 @@ class SettingsScreen:
             self.hover_row = new_hov_row
             self.hover_cat = new_hov_cat
             self.hover_btn = new_hov_btn
+            self._dirty = True
+        return pyglet.event.EVENT_HANDLED
+
+    def on_mouse_leave(self, x, y):
+        if self.hover_row != -1 or self.hover_cat is not None or self.hover_btn is not None:
+            self.hover_row = -1
+            self.hover_cat = None
+            self.hover_btn = None
             self._dirty = True
         return pyglet.event.EVENT_HANDLED
 
@@ -2037,7 +2133,7 @@ class SettingsScreen:
 
         # Commit inline edit if clicking outside current control
         clicked_inline_same = False
-        for rect, kind, payload in self._hitboxes:
+        for rect, kind, payload in reversed(self._hitboxes):
             if not _pt_in(x, y, rect):
                 continue
             if kind == 'clear_search':
@@ -2050,6 +2146,16 @@ class SettingsScreen:
             if kind == 'search':
                 self._commit_inline_edit()
                 self.search_focused = True
+                self._dirty = True
+                return pyglet.event.EVENT_HANDLED
+            if kind == 'toggle_advanced':
+                self._commit_inline_edit()
+                self.search_focused = False
+                self.advanced_open = not self.advanced_open
+                if (not self.advanced_open) and (self.active_category in ADVANCED_TABS):
+                    self.active_category = 'Quick'
+                    self.selected_idx = 0
+                    self.scroll_offset = 0
                 self._dirty = True
                 return pyglet.event.EVENT_HANDLED
             if kind == 'category':

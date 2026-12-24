@@ -117,7 +117,7 @@ class UIBuilder:
 
     def rect(self, x, y, w, h, color, group):
         r = shapes.Rectangle(
-            x, y, max(1, w), max(1, h),
+            int(round(x)), int(round(y)), max(1, int(round(w))), max(1, int(round(h))),
             color=color, batch=self.batch, group=group,
         )
         self.objects.append(r)
@@ -125,7 +125,8 @@ class UIBuilder:
 
     def brect(self, x, y, w, h, color, border_color, group, border=1):
         r = shapes.BorderedRectangle(
-            x, y, max(1, w), max(1, h), border=border,
+            int(round(x)), int(round(y)), max(1, int(round(w))), max(1, int(round(h))),
+            border=border,
             color=color, border_color=border_color,
             batch=self.batch, group=group,
         )
@@ -134,7 +135,7 @@ class UIBuilder:
 
     def circle(self, x, y, radius, color, group):
         c = shapes.Circle(
-            x, y, max(1, radius),
+            int(round(x)), int(round(y)), max(1, int(round(radius))),
             color=color, batch=self.batch, group=group,
         )
         self.objects.append(c)
@@ -162,9 +163,9 @@ class UIBuilder:
             font_size=round(size * self.scale, 1),
             weight='bold' if bold else 'normal',
             color=color or self.pal['text'],
-            x=x,
-            y=y,
-            width=width,
+            x=int(round(x)),
+            y=int(round(y)),
+            width=int(round(width)) if width is not None else None,
             multiline=multiline,
             align=align,
             anchor_x=anchor_x,

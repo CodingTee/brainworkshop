@@ -220,16 +220,16 @@ class DashboardScreen:
         jaeggi = bool(st.get('jaeggi_mode'))
         manual = bool(st.get('manual'))
 
-        # Calculate vertical anchor around calm optical center
-        cy = y0 + int(h * 0.52)
+        # Optical center; content sits ~49*sc below cy, so bias cy upward
+        cy = y0 + int(h * 0.57)
 
         # 1. Post-session summary banner (if present, sits cleanly above mode title)
         if self.session_banner:
             bn = self.session_banner
             bw = min(sc(520), w - sc(72))
-            bh = sc(58) if bn['detail'] else sc(40)
+            bh = sc(56) if bn['detail'] else sc(38)
             bx = cx - bw // 2
-            by = min(h - bh - sc(22), cy + sc(142))
+            by = min(h - bh - sc(18), cy + sc(146))
             tone = bn.get('tone', 'neutral')
             if tone == 'advance':
                 bg_c, bar_c, head_c = P['ok_soft'], P['ok'], P['ok']
@@ -268,7 +268,7 @@ class DashboardScreen:
         if st.get('selfpaced'):
             tags.append('SELF-PACED')
         eyebrow = '   ·   '.join(tags)
-        ui.label(eyebrow, cx, cy + sc(102), size=8.5, bold=True,
+        ui.label(eyebrow, cx, cy + sc(112), size=8.5, bold=True,
                  color=P['accent'] if manual else P['text_muted'], anchor_x='center')
 
         # 3. Hero Mode Title (auto-scale & wrap cleanly for long multi-modality names)
@@ -277,32 +277,54 @@ class DashboardScreen:
         title_size = 30.0
         est_px = len(mode_title) * title_size * ui.scale * 0.72
         if est_px <= max_title_px:
-            ui.label(mode_title, cx, cy + sc(62), size=title_size, bold=True,
+            ui.label(mode_title, cx, cy + sc(74), size=title_size, bold=True,
                      color=P['text'], anchor_x='center')
         elif len(mode_title) * 19.0 * ui.scale * 0.72 <= max_title_px:
             fit_sz = max(19.0, title_size * (max_title_px / est_px))
-            ui.label(mode_title, cx, cy + sc(62), size=round(fit_sz, 1), bold=True,
+            ui.label(mode_title, cx, cy + sc(74), size=round(fit_sz, 1), bold=True,
                      color=P['text'], anchor_x='center')
         else:
             wrap_sz = max(12.5, min(17.5, (max_title_px * 1.85) / max(1.0, len(mode_title) * ui.scale * 0.72)))
-            ui.label(mode_title, cx, cy + sc(62), size=round(wrap_sz, 1), bold=True,
+            ui.label(mode_title, cx, cy + sc(74), size=round(wrap_sz, 1), bold=True,
                      color=P['text'], anchor_x='center', anchor_y='center',
                      width=max_title_px, multiline=True, align='center')
 
-        # 4. Crisp one-line session metrics
+        # 4. Clickable Sensory & Keys summary pill (shows what you see/hear/press at a glance)
+        sensory_summary = st.get('sensory_summary', '')
+        if sensory_summary:
+            pill_txt = truncate(sensory_summary, max(36, int((w - sc(80)) / max(1.0, 6.2 * ui.scale))))
+            pill_w = min(w - sc(48), max(sc(220), int(len(pill_txt) * 6.0 * ui.scale) + sc(28)))
+            pill_h = sc(24)
+            pill_r = (cx - pill_w // 2, cy + sc(24), pill_w, pill_h)
+            hov_s = (not jaeggi) and (self.hover_id == 'open_sensory')
+            ui.brect(*pill_r, P['surface_hover'] if hov_s else P['surface_subtle'],
+                     P['border'] if hov_s else P['hairline'], self.g_ctrl)
+            ui.label(pill_txt, cx, pill_r[1] + pill_h / 2, size=8.6,
+                     color=P['text'] if hov_s else P['text_secondary'], anchor_x='center')
+            if not jaeggi:
+                self._add_hit(pill_r, 'open_sensory')
+
+        # 5. Crisp one-line session metrics + Lures (click to adjust in Setup)
         sec_per = st.get('sec_per_trial', 3.0)
         base_t = st.get('num_trials', 20)
         extra_t = st.get('num_trials_extra', 0)
         total_t = st.get('num_trials_total', base_t + extra_t)
         est_sec = int(round(total_t * sec_per))
         trials_txt = f'{total_t} trials ({base_t}+{extra_t})' if extra_t else f'{total_t} trials'
-        meta_line = f'{sec_per:.2f}s / trial   ·   {trials_txt}   ·   ~{_fmt_duration(est_sec)}'
-        ui.label(meta_line, cx, cy + sc(22), size=10, color=P['text_secondary'], anchor_x='center')
+        lure_pct = float(st.get('lure_chance', 0.125)) * 100.0
+        lure_txt = f'{lure_pct:.1f}%' if (lure_pct % 1) else f'{int(round(lure_pct))}%'
+        meta_line = f'{sec_per:.2f}s / trial   ·   {trials_txt}   ·   ~{_fmt_duration(est_sec)}   ·   Lures {lure_txt}'
+        hov_m = (not jaeggi) and (self.hover_id == 'open_mode')
+        ui.label(meta_line, cx, cy + sc(4), size=9.2,
+                 color=P['accent'] if hov_m else P['text_secondary'], anchor_x='center')
+        if not jaeggi:
+            mw = min(w - sc(48), sc(420))
+            self._add_hit((cx - mw // 2, cy - sc(8), mw, sc(24)), 'open_mode')
 
-        # 5. Primary CTA Button: Start Session
+        # 6. Primary CTA Button: Start Session
         cta_w = sc(256)
         cta_h = sc(48)
-        cta_r = (cx - cta_w // 2, cy - sc(46), cta_w, cta_h)
+        cta_r = (cx - cta_w // 2, cy - sc(62), cta_w, cta_h)
         hov = (self.hover_id == 'start_session')
         ui.rect(*cta_r, P['accent_hover'] if hov else P['accent'], self.g_ctrl)
         sess_next = st.get('next_session_num', 1)
@@ -311,19 +333,18 @@ class DashboardScreen:
                  size=12.5, bold=True, color=P['accent_text'], anchor_x='center')
         self._add_hit(cta_r, 'start_session')
 
-        # 6. Standard / Manual Segmented Switch + Contextual Controls
+        # 7. Standard / Manual Segmented Switch + Contextual Controls
         if not jaeggi:
             seg_w = sc(196)
             seg_h = sc(30)
             seg_x = cx - seg_w // 2
-            seg_y = cy - sc(98)
+            seg_y = cy - sc(110)
             half = seg_w // 2
             ui.brect(seg_x, seg_y, seg_w, seg_h, P['surface_subtle'], P['hairline'], self.g_surface)
 
             std_r = (seg_x + 2, seg_y + 2, half - 3, seg_h - 4)
             man_r = (seg_x + half + 1, seg_y + 2, half - 3, seg_h - 4)
             if not manual:
-                ui.rect(*std_r, P['surface'], self.g_ctrl)
                 ui.brect(*std_r, P['surface'], P['border'], self.g_ctrl)
             else:
                 ui.brect(*man_r, P['surface'], P['border'], self.g_ctrl)
@@ -338,48 +359,48 @@ class DashboardScreen:
             self._add_hit(man_r, 'set_manual')
 
             # Contextual row directly beneath segmented switch
-            ctx_y = seg_y - sc(50)
+            ctx_y = seg_y - sc(48)
             if manual:
                 self._build_manual_steppers(ui, P, st, cx, ctx_y)
             else:
-                self._build_fallback_strikes(ui, P, st, cx, ctx_y + sc(16))
+                self._build_fallback_strikes(ui, P, st, cx, ctx_y + sc(22))
+                ui.label('Auto level-up & charted in Progress', cx, ctx_y + sc(2),
+                         size=8.2, color=P['text_muted'], anchor_x='center')
         else:
             ui.label('Jaeggi protocol locks game mode & manual adjustments.',
-                     cx, cy - sc(82), size=9, color=P['text_muted'], anchor_x='center')
+                     cx, cy - sc(92), size=9, color=P['text_muted'], anchor_x='center')
 
-        # 7. Quiet Secondary Action Row: Mode · Sounds · Images · Progress
-        act_y = cy - sc(200)
+        # 8. Two Clean Secondary Actions: Training Setup + Progress
+        act_y = cy - sc(210)
         actions = [
-            ('open_mode', 'Mode (C)', not jaeggi),
-            ('open_sounds', 'Sounds (S)', not jaeggi),
-            ('open_images', 'Images (I)', not jaeggi),
-            ('open_graph', 'Progress (G)', True),
+            ('open_setup', 'Training Setup (C)', not jaeggi, True),
+            ('open_graph', 'Progress (G)', True, False),
         ]
-        item_w = sc(106)
-        item_h = sc(32)
-        gap = sc(10)
+        item_w = sc(168)
+        item_h = sc(34)
+        gap = sc(12)
         total_w = len(actions) * item_w + (len(actions) - 1) * gap
         ax = cx - total_w // 2
-        for act_id, lbl, enabled in actions:
+        for act_id, lbl, enabled, is_primary_sec in actions:
             r = (ax, act_y, item_w, item_h)
             hov = enabled and (self.hover_id == act_id)
             if hov:
-                ui.brect(*r, P['surface_hover'], P['border'], self.g_ctrl)
+                ui.brect(*r, P['surface_hover'], P['accent'] if is_primary_sec else P['border'], self.g_ctrl)
             else:
-                ui.brect(*r, P['bg'], P['hairline'], self.g_ctrl)
-            tcol = P['text'] if enabled else P['text_muted']
+                ui.brect(*r, P['bg'], P['border'] if (is_primary_sec and enabled) else P['hairline'], self.g_ctrl)
+            tcol = (P['accent'] if (is_primary_sec and hov) else P['text']) if enabled else P['text_muted']
             ui.label(lbl, r[0] + item_w / 2, r[1] + item_h / 2,
-                     size=9.5, color=tcol, anchor_x='center')
+                     size=9.5, bold=is_primary_sec, color=tcol, anchor_x='center')
             self._add_hit(r, act_id)
             ax += item_w + gap
 
-        # Inline notice (e.g., if user clicks Mode in Jaeggi mode)
+        # Inline notice (e.g., if user clicks Setup in Jaeggi mode)
         if self.notice_text:
-            ui.label(self.notice_text, cx, act_y - sc(26), size=9, color=P['warn'], anchor_x='center')
+            ui.label(self.notice_text, cx, act_y - sc(24), size=8.8, color=P['warn'], anchor_x='center')
 
-        # 8. Quiet bottom hint strip
-        ui.label('Space: Start   ·   M: Toggle Manual   ·   O: Settings   ·   Esc: Exit',
-                 cx, sc(24), size=8.5, color=P['text_muted'], anchor_x='center')
+        # 9. Quiet bottom hint strip
+        ui.label('Space: Start   ·   M: Manual   ·   C / I / S: Setup   ·   O: Settings   ·   Esc: Exit',
+                 cx, sc(22), size=8.3, color=P['text_muted'], anchor_x='center')
 
     def _build_fallback_strikes(self, ui, P, st, cx, y):
         sc = ui.sc
@@ -402,7 +423,7 @@ class DashboardScreen:
         sc = ui.sc
         groups = [
             ('N-Back', str(st.get('back', 2)), 'nback_dec', 'nback_inc'),
-            ('Trials', str(st.get('num_trials', 20)), 'trials_dec', 'trials_inc'),
+            ('Trials', str(st.get('num_trials_total', st.get('num_trials', 20))), 'trials_dec', 'trials_inc'),
             ('Speed', f"{st.get('sec_per_trial', 3.0):.1f}s", 'speed_dec', 'speed_inc'),
         ]
         gw = sc(142)
@@ -574,6 +595,11 @@ class DashboardScreen:
             self.hover_id = act
             self._dirty = True
 
+    def clear_hover(self):
+        if self.hover_id is not None:
+            self.hover_id = None
+            self._dirty = True
+
     def on_mouse_press(self, x, y, button):
         if button != mouse.LEFT:
             return False
@@ -622,6 +648,8 @@ class DashboardScreen:
 
         dispatch = {
             'start_session': lambda: self.cb['start_session'](),
+            'open_setup': lambda: self.cb['open_mode'](),
+            'open_sensory': lambda: self.cb.get('open_sensory', self.cb['open_images'])(),
             'open_mode': lambda: self.cb['open_mode'](),
             'open_sounds': lambda: self.cb['open_sounds'](),
             'open_images': lambda: self.cb['open_images'](),
