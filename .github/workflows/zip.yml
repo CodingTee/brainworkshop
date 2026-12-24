@@ -21,12 +21,16 @@ jobs:
         include:
           - os: windows-latest
             platform: win-x64
+            music: m4a
           - os: macos-15
             platform: macos-arm64
+            music: m4a
           - os: macos-15-intel
             platform: macos-x64
+            music: m4a
           - os: ubuntu-22.04
             platform: linux-x64
+            music: wav
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -52,14 +56,20 @@ jobs:
 
       - name: Install
         run: |
-          conda install -y -c conda-forge pyglet cx_freeze "ffmpeg=8.*"
+          if [ "${{ matrix.music }}" = "wav" ]; then
+            conda install -y -c conda-forge pyglet cx_freeze "ffmpeg=8.*"
+          else
+            conda install -y -c conda-forge pyglet cx_freeze
+          fi
           conda list
           python -c "import cx_Freeze, pyglet; print('cx_Freeze:', cx_Freeze.__version__, 'pyglet:', pyglet.__version__)"
 
       - name: Build
         run: |
           python tools/build_exe.py build_exe
-          python tools/collect_av_libs.py dist
+          if [ "${{ matrix.music }}" = "wav" ]; then
+            python tools/m4a_to_wav.py dist/res/music
+          fi
           python tools/pack_zip.py dist "brainworkshop-${BW_VERSION}-${BW_PLATFORM}.zip"
 
       - name: Verify artifact

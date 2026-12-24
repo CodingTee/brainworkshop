@@ -929,59 +929,38 @@ if pyglet.version < '2':
                     _('You probably have an older version of pyglet installed.\n') +
                     _('Please visit %s') % WEB_PYGLET_DOWNLOAD, trace=False)
 
+from pyglet.media.codecs import get_decoders
+
 supportedtypes = {'sounds' :['wav'],
-                  'music'  :['wav', 'ogg', 'mp3', 'aac', 'mp2', 'ac3', 'm4a'], # what else?
                   'sprites':['png', 'jpg', 'bmp']}
 
+def detect_music_ext():
+    """Pick the bundled music format that has a working native decoder."""
+    folder = os.path.join(res_path, 'music')
+    present = set()
+    for _, _, files in os.walk(folder):
+        for f in files:
+            ext = os.path.splitext(f)[1].lower().lstrip('.')
+            if ext in ('wav', 'm4a'):
+                present.add(ext)
+    for ext in ('wav', 'm4a'):
+        if ext in present and get_decoders('.' + ext):
+            return ext
+    return None
+
+music_ext = detect_music_ext()
+if music_ext:
+    supportedtypes['music'] = [music_ext]
+
 def test_music():
-    try:
-        import pyglet
-        from pyglet.media import have_ffmpeg
-        pyglet.media.have_avbin = have_ffmpeg()
-        if not pyglet.media.have_avbin:
-            cfg.USE_MUSIC = False
-
-    except ImportError as e:
-        debug_msg(e)
+    pyglet.media.have_avbin = bool(music_ext)
+    if not music_ext:
         cfg.USE_MUSIC = False
-        if pyglet.version >= '1.2':
-            pyglet.media.have_avbin = False
-        print( _('AVBin not detected. Music disabled.'))
-        print( _('Download AVBin from: https://avbin.github.io'))
-
-    except Exception as e: # WindowsError
-        debug_msg(e)
-        cfg.USE_MUSIC = False
-        pyglet.media.have_avbin = False
-        if hasattr(pyglet.media, '_source_class'): # pyglet v1.1
-            import pyglet.media.riff
-            pyglet.media._source_class = pyglet.media.riff.WaveSource
-        elif hasattr(pyglet.media, '_source_loader'): # pyglet v1.2 and development branches
-            import pyglet.media.riff
-            pyglet.media._source_loader = pyglet.media.RIFFSourceLoader()
-        Message("""Warning: Could not load AVbin. Music disabled.
-
-This is usually due to Windows Data Execution Prevention (DEP). Due to a bug in
-AVbin, a library used for decoding sound files, music is not available when \
-DEP is enabled. To enable music, disable DEP for Brain Workshop. To simply get \
-rid of this message, set USE_MUSIC = False in your config.ini file.
-
-To disable DEP:
-
-1. Open Control Panel -> System
-2. Select Advanced System Settings
-3. Click on Performance -> Settings
-4. Click on the Data Execution Prevention tab
-5. Either select the "Turn on DEP for essential Windows programs and services \
-only" option, or add an exception for Brain Workshop.
-
-Press any key to continue without music support.
-""")
+        print(_('No supported music decoder found. Music disabled.'))
 
 test_music()
-if pyglet.media.have_avbin: supportedtypes['sounds'] = supportedtypes['music']
-elif cfg.USE_MUSIC:         supportedtypes['music'] = supportedtypes['sounds']
-else:                       del supportedtypes['music']
+if not cfg.USE_MUSIC or not music_ext:
+    supportedtypes.pop('music', None)
 
 supportedtypes['misc'] = supportedtypes['sounds'] + supportedtypes['sprites']
 
