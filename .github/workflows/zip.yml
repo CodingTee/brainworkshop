@@ -60,7 +60,7 @@ jobs:
         run: |
           python tools/build_exe.py build_exe
           python tools/collect_av_libs.py dist
-          python -c "import shutil, os; shutil.make_archive('brainworkshop-' + os.environ['BW_VERSION'] + '-' + os.environ['BW_PLATFORM'], 'zip', 'dist')"
+          python tools/pack_zip.py dist "brainworkshop-${BW_VERSION}-${BW_PLATFORM}.zip"
 
       - name: Verify artifact
         run: |

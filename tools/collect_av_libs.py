@@ -184,13 +184,14 @@ def main():
         if system != "win32":
             fix_rpath(dst, system, os.environ.get("CONDA_PREFIX", ""))
 
-    # pyglet's find_library fallback asks for bare 'libavcodec.so' on Linux.
+    # Only the 5 core libs need bare .so names for pyglet's find_library fallback.
+    # Transitive deps are resolved by soname from DT_NEEDED, no extra links needed.
     if system == "linux":
-        for name in queue:
-            if ".so." in name:
+        for name in CORE["linux"]:
+            if ".so." in name and name in available:
                 unversioned = name.split(".so.")[0] + ".so"
                 link = os.path.join(dist, unversioned)
-                if not os.path.exists(link):
+                if not os.path.lexists(link):
                     os.symlink(name, link)
 
     exe = os.path.join(dist, EXE.get(system, "brainworkshop"))
