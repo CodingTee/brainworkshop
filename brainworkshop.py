@@ -58,8 +58,6 @@ from decimal import Decimal
 from time import strftime
 from datetime import date
 import gettext
-from pyglet.shapes import Line
-from pyglet.shapes import Polygon
 
 # TODO check if this is right
 gettext.install('messages', localedir='res/i18n')
@@ -85,7 +83,6 @@ ATTEMPT_TO_SAVE_STATS = True
 STATS_SEPARATOR = ','
 WEB_SITE     = 'http://brainworkshop.net/'
 WEB_TUTORIAL = 'http://brainworkshop.net/tutorial.html'
-CLINICAL_TUTORIAL = WEB_TUTORIAL # FIXME: Add tutorial catered to clinical trials
 WEB_DONATE          = 'http://brainworkshop.net/donate.html'
 WEB_VERSION_CHECK   = 'http://brainworkshop.net/version.txt'
 WEB_PYGLET_DOWNLOAD = 'http://pyglet.org'
@@ -99,8 +96,6 @@ DEFAULT_WINDOW_WIDTH  = 912
 DEFAULT_WINDOW_HEIGHT = 684
 preventMusicSkipping  = True
 
-def from_width_center(offset):
-    return int( (window.width/2) + offset * (window.width / DEFAULT_WINDOW_WIDTH) )
 def from_height_center(offset):
     return int( (window.height/2) + offset * (window.height / DEFAULT_WINDOW_HEIGHT) )
 def width_center():
@@ -128,8 +123,6 @@ def scale_to_height(fraction):
 
 def calc_fontsize(size):
     return size * (window.height/DEFAULT_WINDOW_HEIGHT)
-def calc_dpi(size = 100):
-    return int(size * ((window.width + window.height)/(DEFAULT_WINDOW_WIDTH + DEFAULT_WINDOW_HEIGHT)))
 
 def get_pyglet_media_Player():
     try:
@@ -173,19 +166,6 @@ def get_res_dir():
         return rtrn
     else:
         return os.path.join(get_main_dir(), FOLDER_RES)
-def edit_config_ini():
-    if sys.platform == 'win32':
-        cmd = 'notepad'
-    elif sys.platform == 'darwin':
-        cmd = 'open'
-    else:
-        cmd = 'xdg-open'
-    print(cmd + ' "' + os.path.join(get_data_dir(), CONFIGFILE) + '"')
-    window.on_close()
-    import subprocess
-    subprocess.call((cmd + ' "' + os.path.join(get_data_dir(), CONFIGFILE) + '"'), shell=True)
-    sys.exit(0)
-
 def quit_with_error(message='', postmessage='', quit=True, trace=True):
     if message:
         sys.stderr.write(message + '\n')
@@ -953,7 +933,6 @@ if music_ext:
     supportedtypes['music'] = [music_ext]
 
 def test_music():
-    pyglet.media.have_avbin = bool(music_ext)
     if not music_ext:
         cfg.USE_MUSIC = False
         print(_('No supported music decoder found. Music disabled.'))
@@ -982,8 +961,6 @@ for k in list(resourcepaths['sounds']):
     sounds[k] = {}
     for f in resourcepaths['sounds'][k]:
         sounds[k][os.path.basename(f).split('.')[0]] = pyglet.media.load(f, streaming=False)
-
-sound = sounds['letters'] # is this obsolete yet?
 
 if cfg.USE_APPLAUSE:
     applausesounds = [pyglet.media.load(soundfile, streaming=False)

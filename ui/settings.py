@@ -164,7 +164,6 @@ CATEGORIES = [
 
 ESSENTIAL_TABS = ['Quick', 'Display', 'Rules & Scoring', 'Controls & Audio']
 ADVANCED_TABS = [c for c in CATEGORIES if c != 'Display']
-SIDEBAR_TABS = ESSENTIAL_TABS + ADVANCED_TABS
 
 
 class SettingSpec:
