@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash -el {0}
+
 jobs:
   build:
     strategy:
@@ -17,22 +21,23 @@ jobs:
         include:
           - os: windows-latest
             platform: win-x64
-            shell: pwsh
           - os: macos-15
             platform: macos-arm64
-            shell: bash -el {0}
           - os: macos-15-intel
             platform: macos-x64
-            shell: bash -el {0}
           - os: ubuntu-22.04
             platform: linux-x64
-            shell: bash -el {0}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: bw-build
+          python-version: '3.12'
+
       - name: Prepare version
-        shell: bash
         run: |
           BW_VERSION=$(python -c "import re; print(re.search(r\"^VERSION = '([^']+)'\", open('brainworkshop.py', encoding='utf-8').read(), re.M).group(1))")
           echo "BW_VERSION=$BW_VERSION" >> "$GITHUB_ENV"
@@ -45,28 +50,19 @@ jobs:
             fi
           fi
 
-      - uses: conda-incubator/setup-miniconda@v3
-        with:
-          miniforge-version: latest
-          activate-environment: bw-build
-          python-version: '3.12'
-
       - name: Install
-        shell: ${{ matrix.shell }}
         run: |
           conda install -y -c conda-forge pyglet cx_freeze "ffmpeg=8.*"
           conda list
           python -c "import cx_Freeze, pyglet; print('cx_Freeze:', cx_Freeze.__version__, 'pyglet:', pyglet.__version__)"
 
       - name: Build
-        shell: ${{ matrix.shell }}
         run: |
           python tools/build_exe.py build_exe
           python tools/collect_av_libs.py dist
           python -c "import shutil, os; shutil.make_archive('brainworkshop-' + os.environ['BW_VERSION'] + '-' + os.environ['BW_PLATFORM'], 'zip', 'dist')"
 
       - name: Verify artifact
-        shell: bash
         run: |
           ARCHIVE="brainworkshop-${BW_VERSION}-${BW_PLATFORM}.zip"
           test -f "$ARCHIVE" || { echo "Missing $ARCHIVE" >&2; exit 1; }
