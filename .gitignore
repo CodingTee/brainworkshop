@@ -1,8 +1,24 @@
-*.pyc
-__pycache__/
-dist/
-build/
-pyglet/
-future/
-past/
-libfuturize/
+# Build / release artifacts
+/target
+/stage
+brainworkshop-*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE / editors
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+
+# Backups
+*.bak
+*.orig
+*.rej
+
+# Logs
+*.log

@@ -1,0 +1,24 @@
+[package]
+name = "brainworkshop"
+version = "5.2.0"
+edition = "2021"
+description = "Brain Workshop — Native Rust + GPU (iced) Dual N-Back Trainer"
+license = "GPL-2.0-or-later"
+
+[dependencies]
+iced = { version = "0.13", default-features = false, features = ["tiny-skia", "image", "tokio", "advanced", "fira-sans"] }
+rodio = { version = "0.20", default-features = false }
+symphonia = { version = "0.5", features = ["aac", "adpcm", "flac", "isomp4", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
+rand = "0.8"
+chrono = "0.4"
+dirs = "5"
+open = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
